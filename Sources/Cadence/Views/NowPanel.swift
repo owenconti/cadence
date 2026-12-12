@@ -160,7 +160,9 @@ struct UpNextList: View {
             let entries = rows.enumerated().map { (place: $0.offset, index: $0.element, key: player.keys[$0.element]) }
             List {
                 ForEach(entries, id: \.key) { entry in
-                    QueueRow(track: player.queue[entry.index], queueIndex: entry.index, place: entry.place)
+                    // SwiftUI can still request old rows after play replaces the queue.
+                    // This slice keeps their tracks and original queue indices together.
+                    QueueRow(track: upcoming[entry.index], queueIndex: entry.index, place: entry.place)
                         .upNextRow()
                 }
                 .onMove { player.moveUpNext(fromOffsets: $0, toOffset: $1) }

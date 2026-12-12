@@ -210,6 +210,15 @@ steps "remove-up-next 0" "wait 0.3" "move-up-next 2 0" "wait 0.3" || fail "steps
 in_step "editing Up Next in order"
 echo "ok   Up Next songs can be moved and removed, shuffled or not, and the player follows"
 
+# Every visible Up Next row in All Songs has an index past the end of
+# the four-song queue that replaces it. Let the list draw both queues.
+steps "pick -1 20" "wait 0.6" || fail "couldn't pick a song in All Songs"
+[[ "$(state index)" == 20 && -n "$(state upNextAll)" ]] || fail "didn't populate Up Next in All Songs"
+steps "play-duplicates 2" "wait 0.6" || fail "couldn't replace the long queue"
+[[ "$(state queue)" == 4 && "$(state index)" == 2 && "$(state enginePlaying)" == True ]] || fail "shorter queue didn't start playing"
+in_step "replacing a long queue"
+echo "ok   picking a song in a shorter queue keeps Up Next and playback working"
+
 # The player's timing paths, with the simulated engine slowed down or
 # refusing, as Apple Music can be.
 steps "sim prepare=2" "play-playlist 0" "toggle" "wait 3" "sim prepare=0" || fail "steps didn't run"
@@ -335,6 +344,11 @@ steps "create-playlist Road_Trip" "wait 0.5" || fail "steps didn't run"
 [[ "$(state toast)" == *"already have"* ]] || fail "a second playlist of the same name wasn't refused: '$(state toast)'"
 steps "create-playlist Night_Drive -1 0" "wait 1" || fail "steps didn't run"
 [[ "$(state toast)" == "Created Night_Drive with"* && "$(snapshot && size Night_Drive)" == 1 ]] || fail "a playlist made with a song doesn't hold it: '$(state toast)'"
+# Playing just one song replaces the list with the empty Up Next state.
+steps "play-playlist 0" "wait 0.6" || fail "couldn't play the one-song playlist"
+[[ "$(state queue)" == 1 && -z "$(state upNextAll)" && "$(state enginePlaying)" == True ]] || fail "playing one song didn't clear Up Next"
+in_step "playing a single song"
+echo "ok   playing a single song clears Up Next while playback continues"
 steps "add-to-playlist -1 1 0" "wait 1" || fail "steps didn't run"
 [[ "$(snapshot && size Night_Drive)" == 2 ]] || fail "songs can't be added to a new playlist"
 # What iPhone and iPad do with playlists Cadence made: rename, reorder, remove.
