@@ -26,7 +26,23 @@ enum ArtworkAudit {
         Task {
             // Keep the app's own window out of the way while this runs.
             NSApp.windows.forEach { $0.orderOut(nil) }
-            let report = await run()
+            // Catalog songs can have permanent HTTPS covers, even after a restart.
+            // Save a library song in a separate process to get a real expired handle.
+            let file = dir.appendingPathComponent("control.json")
+            if ProcessInfo.processInfo.environment["CADENCE_SAVE_ARTWORK_CONTROL"] == "1" {
+                var request = MusicLibraryRequest<Song>()
+                request.limit = 50
+                if MusicAuthorization.currentStatus == .authorized,
+                   let songs = try? await request.response().items,
+                   let song = songs.first(where: {
+                       $0.artwork?.url(width: 10, height: 10)?.scheme?.lowercased() == "musickit"
+                   }) {
+                    try? JSONEncoder().encode(song).write(to: file, options: .atomic)
+                }
+                exit(0)
+            }
+            let saved = try? JSONDecoder().decode(Song.self, from: Data(contentsOf: file))
+            let report = await run(controlSong: saved.map(TrackItem.init(song:)))
             try? await cloudCheck(dir).write(to: dir.appendingPathComponent("cloud.txt"), atomically: true, encoding: .utf8)
             try? report.joined(separator: "\n").write(to: dir.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
             exit(0)
@@ -98,7 +114,7 @@ enum ArtworkAudit {
         return lines.joined(separator: "\n")
     }
 
-    private static func run() async -> [String] {
+    private static func run(controlSong: TrackItem?) async -> [String] {
         guard MusicAuthorization.currentStatus == .authorized else {
             return ["FAIL Apple Music access isn't granted to com.owenconti.cadence (\(MusicAuthorization.currentStatus))"]
         }
@@ -222,9 +238,8 @@ enum ArtworkAudit {
         }
 
         // The queue brought back after a relaunch, after its artwork refresh.
-        var control: ArtworkSource?
+        let control = controlSong?.artwork
         if let restored {
-            control = restored.tracks.first?.artwork
             let fresh = await provider.freshArtwork(for: restored.tracks.map(\.id))
             for track in restored.tracks {
                 add("Restored queue", "\(track.title) – \(track.artistName)", fresh[track.id] ?? track.artwork)
@@ -309,7 +324,7 @@ enum ArtworkAudit {
             controls.append(("an album reached through its song", artwork))
         }
         if controls.count < 2 {
-            failures.append("FAIL controls: only \(controls.count) of 2 could be built (they come from the saved queue; play something first)")
+            failures.append("FAIL controls: only \(controls.count) of 2 could be built from the saved song and queue")
         }
         for (name, artwork) in controls {
             if await ArtworkSnapshot.image(artwork, size: 120, timeout: .seconds(15)) != nil {
@@ -322,7 +337,7 @@ enum ArtworkAudit {
         // Control Center's artwork for the playing song, through its loader as
         // after a relaunch: first the saved (dead) artwork, which fails, then
         // the refreshed copy, which must load rather than the failure sticking.
-        if let current = restored?.tracks.first(where: { $0.id == restored?.position.trackID }) {
+        if let current = controlSong {
             let loader = NowPlayingArtwork()
             _ = loader.image(for: current)
             try? await Task.sleep(for: .seconds(9))
@@ -352,7 +367,7 @@ enum ArtworkAudit {
                 lines.append("ok   Control Center: a failed artwork load is tried again after 10 s")
             }
         } else {
-            failures.append("FAIL Control Center: no saved queue to test with; play something first")
+            failures.append("FAIL Control Center: couldn't read the saved library song")
         }
 
         // Every surface must have been tested, or a PASS means little.
