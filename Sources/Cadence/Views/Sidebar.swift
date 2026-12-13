@@ -160,6 +160,7 @@ private struct PinnedRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { model.navigate(.playlist(playlist)) }
+        .contextMenu { PlaylistContextMenu(playlist: playlist) }
     }
 }
 

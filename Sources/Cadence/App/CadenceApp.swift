@@ -49,6 +49,10 @@ private struct FileMenuItems: View {
             .keyboardShortcut("n", modifiers: [.command, .shift])
         Button("New Folder in My Playlists…") { if model.phase == .ready { model.playlistPrompt = .createFolder(moving: nil) } }
             .keyboardShortcut("n", modifiers: [.command, .option, .shift])
+        if model.phase == .ready, !model.nowPlayingMode, case .playlist(let playlist) = model.route {
+            Button("Duplicate Playlist…") { model.playlistPrompt = .duplicate(model.fresh(playlist)) }
+                .keyboardShortcut("d")
+        }
         Divider()
         Button("Close Window") { NSApp.appWindow?.performClose(nil) }
             .keyboardShortcut("w")

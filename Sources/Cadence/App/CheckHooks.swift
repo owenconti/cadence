@@ -44,6 +44,7 @@ enum CheckHooks {
     private static var stallMs: Double = 0
     private static var lastPress = ""
     private static var lastRun = ""
+    private static var duplicatedMine = false
     private static var running = false
     private static var activity: NSObjectProtocol?
     private static let keys: [String: (String, UInt16, NSEvent.ModifierFlags)] = [
@@ -211,6 +212,7 @@ enum CheckHooks {
             "toast": model.toast?.text ?? "",
             "addablePlaylists": model.addablePlaylists.count,
             "createdPlaylists": model.playlists.filter { model.createdPlaylistIDs.contains($0.id) }.map(\.name),
+            "duplicatedMine": duplicatedMine,
             "engineQueueIDs": (model.player.engine as? SimulatedEngine)?.entries.map(\.id).joined(separator: ",") ?? "",
             "engineIndex": (model.player.engine as? SimulatedEngine)?.index ?? -1,
             "enginePlaying": model.player.engine.isPlaying,
@@ -316,6 +318,27 @@ enum CheckHooks {
                 track = tracks[i < 0 ? tracks.count - 1 : min(i, tracks.count - 1)]
             }
             model.createPlaylist(named: words[1], with: track)
+        case "duplicate-playlist":
+            guard words.count > 1, let source = model.playlists.first(where: { $0.name == words[1] }) else { return }
+            model.submit(.duplicate(source), name: words.count > 2 ? words[2] : model.duplicateName(for: source))
+        case "duplicate-mine":
+            guard !model.provider.isLive, let playlist = model.playlists.last,
+                  let tracks = try? await model.tracks(in: playlist), let first = tracks.first else { return }
+            let refs = await model.provider.songRefs(for: [first], from: nil)
+            let missing = SongRef(libraryID: "i.unavailable", title: "Unavailable", artist: "", album: "", duration: 0)
+            let folder = model.mine.createFolder(named: "Duplicate check")
+            let source = model.mine.create(named: "Original", songs: refs + [missing] + refs, folderID: folder.id)
+            defer {
+                model.mine.delete(source.id)
+                model.mine.deleteFolder(folder.id)
+            }
+            model.submit(.duplicate(source.item), name: model.duplicateName(for: source.item))
+            guard case .playlist(let page) = model.route, let copy = model.mine.playlist(id: page.id),
+                  copy.id != source.id, copy.folderID == folder.id else { return }
+            defer { model.mine.delete(copy.id) }
+            model.mine.setSongs(copy.id, [])
+            duplicatedMine = copy.songs == source.songs && model.mine.playlist(id: source.id)?.songs == source.songs
+                && model.duplicateName(for: source.item) == "Original Copy 2"
         case "rename-playlist":
             // rename-playlist NAME NEW (names without spaces).
             guard words.count > 2, let target = model.playlists.first(where: { $0.name == words[1] }) else { return }

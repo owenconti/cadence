@@ -95,7 +95,9 @@ A song's ⋯ and right-click menus (and long-press on iPhone and iPad), the Play
 - `Components/ArtworkSnapshot.swift`: draws library artwork into an image (Control Center, the audit)
 - `Views/`, `Components/`: SwiftUI
 
-**Playlists:** New Playlist (⌘N, the Playlists page, ⌘K, or a song's Add to Playlist menu, which can start one with that song) works everywhere. On iPhone and iPad, playlists made in Cadence can also be renamed and have songs removed and reordered (⋯ on the playlist page). The Mac can't: its MusicKit has no playlist editing, and the Apple Music API only creates playlists and adds songs. Nothing can delete a playlist. Cadence remembers which playlists it made (per device), since Apple only lets an app change those.
+**Duplicate Playlist** is in the playlist's ⋯ menu and the right-click or long-press menu on its card. On Mac, open a playlist and press ⌘D or find Duplicate in ⌘K. Choose a name to make an independent copy of all songs in their original order, even when the page is filtered. Apple Music playlists duplicate into your Apple Music library. My Playlists copies stay in the same folder. To bring an Apple Music playlist into Cadence instead, use **Copy to My Playlists**.
+
+**Apple Music playlists:** New Playlist (⌘N, the Playlists page, ⌘K, or a song's Add to Playlist menu, which can start one with that song) works everywhere. On iPhone and iPad, playlists made in Cadence can also be renamed and have songs removed and reordered (⋯ on the playlist page). The Mac's MusicKit has no playlist editing, and the Apple Music API only creates playlists and adds songs. Cadence can't delete an Apple Music playlist. Cadence remembers which playlists it made (per device), since Apple only lets an app change those.
 
 `make snapshots` captures every screen from a throwaway debug copy into `build/check/snapshots/`.
 

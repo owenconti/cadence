@@ -81,9 +81,10 @@ final class CadencePlaylists: CloudRecordKind {
     // MARK: Changes
 
     @discardableResult
-    func create(named name: String, songs: [SongRef] = [], copiedFrom: String? = nil) -> CadencePlaylist {
+    func create(named name: String, songs: [SongRef] = [], copiedFrom: String? = nil, folderID: String? = nil) -> CadencePlaylist {
         let now = Date()
-        let playlist = CadencePlaylist(id: UUID().uuidString, name: name, songs: songs, createdAt: now, modifiedAt: now, copiedFrom: copiedFrom)
+        let playlist = CadencePlaylist(id: UUID().uuidString, name: name, songs: songs, createdAt: now, modifiedAt: now,
+                                       copiedFrom: copiedFrom, folderID: folderID)
         all.insert(playlist, at: 0)
         changed(playlist.id)
         return playlist

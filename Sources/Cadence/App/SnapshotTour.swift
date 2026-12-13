@@ -33,6 +33,10 @@ enum SnapshotTour {
 
             if let first = playlists?.first { model.navigate(.playlist(first)) }
             await shot("3-playlist")
+            model.palette.present()
+            model.palette.query = "duplicate playlist"
+            await shot("3a-duplicate-playlist")
+            model.palette.dismiss()
 
             model.select(.artists)
             await shot("4-artists")

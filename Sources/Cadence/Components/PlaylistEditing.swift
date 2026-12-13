@@ -1,8 +1,7 @@
 import SwiftUI
 
 extension View {
-    /// Asks for a playlist's name when `model.playlistPrompt` is set (New
-    /// Playlist, Rename). Attached once, at the root.
+    /// Hosts playlist and folder prompts once, at the root.
     func playlistPrompt() -> some View { modifier(PlaylistPromptHost()) }
 }
 
@@ -27,6 +26,9 @@ private struct PlaylistPromptHost: ViewModifier {
                 switch prompt {
                 case .create(let track?): Text("It starts with “\(track.title)”.")
                 case .createMine(let track): Text((track.map { "It starts with “\($0.title)”. " } ?? "") + "My Playlists sync through iCloud to all your devices.")
+                case .duplicate(let playlist):
+                    let destination = playlist.isCadence ? "My Playlists" : model.provider.displayName
+                    Text("Copy all songs from “\(playlist.name)” to a new playlist in \(destination).")
                 case .delete(let playlist): Text("“\(playlist.name)” is removed from My Playlists on all your devices.")
                 case .createFolder(let playlist?): Text("“\(playlist.name)” moves into it.")
                 case .deleteFolder(let folder):
@@ -37,6 +39,7 @@ private struct PlaylistPromptHost: ViewModifier {
             }
             .onChange(of: prompt?.id) {
                 switch model.playlistPrompt {
+                case .duplicate(let playlist): name = model.duplicateName(for: playlist)
                 case .rename(let playlist): name = playlist.name
                 case .renameFolder(let folder): name = folder.name
                 default: name = ""
@@ -46,6 +49,7 @@ private struct PlaylistPromptHost: ViewModifier {
 
     private func title(_ prompt: PlaylistPrompt?) -> String {
         switch prompt {
+        case .duplicate: "Duplicate Playlist"
         case .rename: "Rename Playlist"
         case .createMine: "New Playlist in My Playlists"
         case .delete(let playlist): "Delete “\(playlist.name)”?"
@@ -58,6 +62,7 @@ private struct PlaylistPromptHost: ViewModifier {
 
     private func button(_ prompt: PlaylistPrompt) -> String {
         switch prompt {
+        case .duplicate: "Duplicate"
         case .rename, .renameFolder: "Rename"
         default: "Create"
         }
@@ -188,8 +193,7 @@ private struct AddToPlaylistItems: View {
     }
 }
 
-/// Rename and Edit Songs, for a playlist Cadence made (iPhone and iPad), and
-/// Move to Folder and Delete for My Playlists. Edit Songs is iPhone and iPad only.
+/// Even a read-only Apple Music playlist can be duplicated.
 struct ManagePlaylistMenu: View {
     @Environment(AppModel.self) private var model
     let playlist: PlaylistItem
@@ -198,11 +202,14 @@ struct ManagePlaylistMenu: View {
 
     var body: some View {
         Menu {
-            Button("Rename…", systemImage: "pencil") { model.playlistPrompt = .rename(playlist) }
-            #if os(iOS)
-            Button("Edit Songs", systemImage: "list.bullet") { model.editingPlaylistID = playlist.id }
-                .disabled(!canEditSongs)
-            #endif
+            Button("Duplicate Playlist…", systemImage: "plus.square.on.square") { model.playlistPrompt = .duplicate(playlist) }
+            if model.canManage(playlist) {
+                Button("Rename…", systemImage: "pencil") { model.playlistPrompt = .rename(playlist) }
+                #if os(iOS)
+                Button("Edit Songs", systemImage: "list.bullet") { model.editingPlaylistID = playlist.id }
+                    .disabled(!canEditSongs)
+                #endif
+            }
             if playlist.isCadence {
                 MoveToFolderMenu(playlist: playlist)
                 Divider()

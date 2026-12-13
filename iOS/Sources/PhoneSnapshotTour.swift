@@ -31,6 +31,11 @@ enum PhoneSnapshotTour {
 
             if let first = playlists?.first { model.navigate(.playlist(first)) }
             await shot("3-playlist")
+            if let first = playlists?.first {
+                model.playlistPrompt = .duplicate(first)
+                await shot("3a-duplicate-playlist")
+                model.playlistPrompt = nil
+            }
 
             model.select(.playlists)
             await shot("4-playlists")

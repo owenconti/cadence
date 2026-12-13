@@ -60,6 +60,7 @@ struct PlaylistsView: View {
                 } play: {
                     Task { await model.play(.playlist(playlist)) }
                 }
+                .contextMenu { PlaylistContextMenu(playlist: playlist) }
             }
         }
         .padding(.horizontal, -10)
@@ -157,7 +158,7 @@ struct MyPlaylistsView: View {
                     Task { await model.play(.playlist(playlist)) }
                 }
                 .draggable(playlist.id)
-                .contextMenu { MyPlaylistContextMenu(playlist: playlist) }
+                .contextMenu { PlaylistContextMenu(playlist: playlist) }
             }
         }
         .padding(.horizontal, -10)
@@ -279,8 +280,8 @@ private struct FolderMenu: View {
     }
 }
 
-/// A playlist card's right-click (or long-press) menu in My Playlists.
-struct MyPlaylistContextMenu: View {
+/// A playlist card's right-click or long-press menu.
+struct PlaylistContextMenu: View {
     @Environment(AppModel.self) private var model
     let playlist: PlaylistItem
 
@@ -288,10 +289,15 @@ struct MyPlaylistContextMenu: View {
         Button("Play", systemImage: "play.fill") { Task { await model.play(.playlist(playlist)) } }
         Button("Shuffle", systemImage: "shuffle") { Task { await model.play(.playlist(playlist), shuffled: true) } }
         Divider()
-        MoveToFolderMenu(playlist: playlist)
-        Button("Rename…", systemImage: "pencil") { model.playlistPrompt = .rename(playlist) }
-        Divider()
-        Button("Delete Playlist…", systemImage: "trash", role: .destructive) { model.playlistPrompt = .delete(playlist) }
+        Button("Duplicate Playlist…", systemImage: "plus.square.on.square") { model.playlistPrompt = .duplicate(playlist) }
+        if playlist.isCadence {
+            MoveToFolderMenu(playlist: playlist)
+            Button("Rename…", systemImage: "pencil") { model.playlistPrompt = .rename(playlist) }
+            Divider()
+            Button("Delete Playlist…", systemImage: "trash", role: .destructive) { model.playlistPrompt = .delete(playlist) }
+        } else {
+            Button("Copy to My Playlists", systemImage: "square.on.square") { model.copyToMine(playlist) }
+        }
     }
 }
 
@@ -482,7 +488,7 @@ struct CollectionDetailView: View {
         return PageScroll {
             HStack(alignment: .bottom, spacing: 30) {
                 ArtworkView(source: artwork, cornerRadius: 16, resolution: 600)
-                    .frame(width: 230, height: 230)
+                    .frame(minWidth: playlist == nil ? 230 : 100, maxWidth: 230)
                     .shadow(color: artwork.palette.primary.opacity(0.35), radius: 40, y: 18)
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -495,20 +501,18 @@ struct CollectionDetailView: View {
                         Text(summary).font(.system(size: 14)).foregroundStyle(Theme.secondary).lineLimit(2)
                     }
                     meta(all)
-                    HStack(spacing: 10) {
-                        Button { model.play(shown, shuffled: false, from: source) } label: { Label("Play", systemImage: "play.fill") }
-                            .buttonStyle(PillButtonStyle())
-                            .disabled(all.isEmpty)
-                        Button { model.play(shown, shuffled: true, from: source) } label: { Label("Shuffle", systemImage: "shuffle") }
-                            .buttonStyle(PillButtonStyle(prominent: false))
-                            .disabled(all.isEmpty)
-                        if let playlist, !playlist.isCadence {
-                            Button { model.copyToMine(playlist) } label: { Label("Copy to My Playlists", systemImage: "square.on.square") }
-                                .buttonStyle(PillButtonStyle(prominent: false))
-                                .help("Make a copy in My Playlists, synced to all your devices")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            playbackButtons(shown, disabled: all.isEmpty)
+                            copyButton
+                            manageMenu
                         }
-                        if let playlist, model.canManage(playlist) {
-                            ManagePlaylistMenu(playlist: playlist, canEditSongs: isLoaded)
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 10) {
+                                playbackButtons(shown, disabled: all.isEmpty)
+                                manageMenu
+                            }
+                            copyButton
                         }
                     }
                     .padding(.top, 6)
@@ -545,6 +549,28 @@ struct CollectionDetailView: View {
 
     private var isLoaded: Bool {
         if case .loaded = tracks { true } else { false }
+    }
+
+    @ViewBuilder
+    private func playbackButtons(_ shown: [TrackItem], disabled: Bool) -> some View {
+        Button { model.play(shown, shuffled: false, from: source) } label: { Label("Play", systemImage: "play.fill") }
+            .buttonStyle(PillButtonStyle())
+            .disabled(disabled)
+        Button { model.play(shown, shuffled: true, from: source) } label: { Label("Shuffle", systemImage: "shuffle") }
+            .buttonStyle(PillButtonStyle(prominent: false))
+            .disabled(disabled)
+    }
+
+    @ViewBuilder private var copyButton: some View {
+        if let playlist, !playlist.isCadence {
+            Button { model.copyToMine(playlist) } label: { Label("Copy to My Playlists", systemImage: "square.on.square") }
+                .buttonStyle(PillButtonStyle(prominent: false))
+                .help("Make a copy in My Playlists, synced to all your devices")
+        }
+    }
+
+    @ViewBuilder private var manageMenu: some View {
+        if let playlist { ManagePlaylistMenu(playlist: playlist, canEditSongs: isLoaded) }
     }
 
     private func meta(_ tracks: [TrackItem]) -> some View {

@@ -361,6 +361,19 @@ python3 -c "import json,sys; s=json.load(open('$OUT/state.json')); sys.exit(0 if
     || fail "renaming a playlist didn't rename it"
 echo "ok   playlists can be made (empty, or with a song), renamed and have songs removed; duplicate names are refused"
 
+# Duplicate a playlist with repeated songs, then change the copy independently.
+steps "add-to-playlist -1 0 0" "wait 0.5" "add-to-playlist -1 1 0" "wait 0.5" "play-playlist 0" "wait 0.6" || fail "couldn't prepare the original"
+original=$(state queueIDs)
+steps "duplicate-playlist Late_Drive Twin" "wait 1" "play-playlist 0" "wait 0.6" || fail "couldn't duplicate a playlist"
+[[ "$(state pageTitle)" == Twin && "$(state queueIDs)" == "$original" ]] || fail "the duplicate didn't open with the same songs in order"
+steps "edit-playlist Twin drop-first" "wait 1" || fail "couldn't edit the duplicate"
+[[ "$(snapshot && size Twin)" == 2 && "$(size Late_Drive)" == 3 ]] || fail "editing the duplicate affected the original"
+steps "duplicate-playlist Road_Trip" "wait 1" || fail "couldn't duplicate an empty playlist"
+[[ "$(state pageTitle)" == "Road_Trip Copy" && "$(size 'Road_Trip Copy')" == 0 ]] || fail "wrong name or songs for an empty duplicate"
+steps "duplicate-mine" || fail "couldn't duplicate in My Playlists"
+[[ "$(state duplicatedMine)" == True ]] || fail "My Playlists didn't keep the folder, unique name and independent song list"
+echo "ok   duplicates keep song order, repeats, unavailable songs and folders, and can be edited independently"
+
 pkill -f "$APP/Contents/MacOS/Cadence" || true
 
 # Artwork from the real library: every source must draw.

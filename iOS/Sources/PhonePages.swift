@@ -204,6 +204,7 @@ struct PhonePlaylists: View {
                 ) {
                     model.navigate(.playlist(playlist))
                 }
+                .contextMenu { PlaylistContextMenu(playlist: playlist) }
             }
         }
         .padding(.horizontal, -10)
@@ -295,7 +296,7 @@ struct PhoneMyPlaylists: View {
                           artwork: model.artwork(for: playlist), width: nil) {
                     model.navigate(.playlist(playlist))
                 }
-                .contextMenu { MyPlaylistContextMenu(playlist: playlist) }
+                .contextMenu { PlaylistContextMenu(playlist: playlist) }
             }
         }
         .padding(.horizontal, -10)
@@ -400,7 +401,7 @@ struct PhoneCollection: View {
                     }
                     .buttonStyle(PillButtonStyle(prominent: false))
                     .disabled(all.isEmpty)
-                    if let playlist, model.canManage(playlist) {
+                    if let playlist {
                         ManagePlaylistMenu(playlist: playlist, canEditSongs: isLoaded)
                     }
                 }

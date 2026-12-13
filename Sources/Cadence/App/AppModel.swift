@@ -22,6 +22,7 @@ struct Toast: Equatable {
 enum PlaylistPrompt: Identifiable, Equatable {
     case create(with: TrackItem?)
     case createMine(with: TrackItem?)
+    case duplicate(PlaylistItem)
     case rename(PlaylistItem)
     case delete(PlaylistItem)
     case createFolder(moving: PlaylistItem?)
@@ -32,6 +33,7 @@ enum PlaylistPrompt: Identifiable, Equatable {
         switch self {
         case .create(let track): "create:\(track?.id ?? "")"
         case .createMine(let track): "create-mine:\(track?.id ?? "")"
+        case .duplicate(let playlist): "duplicate:\(playlist.id)"
         case .rename(let playlist): "rename:\(playlist.id)"
         case .delete(let playlist): "delete:\(playlist.id)"
         case .createFolder(let playlist): "create-folder:\(playlist?.id ?? "")"
@@ -123,8 +125,10 @@ final class AppModel {
     /// How many times songs were added to each playlist, by ID, so an open
     /// playlist page reloads to show them.
     private(set) var playlistEdits: [String: Int] = [:]
-    /// The name being asked for, if any (New Playlist, Rename).
+    /// The name or confirmation being asked for, if any.
     var playlistPrompt: PlaylistPrompt?
+    /// Reserve names while Apple Music creates a playlist and syncs it back.
+    private var pendingPlaylistNames: Set<String> = []
     /// The playlist whose songs are being removed and reordered (iPhone and iPad).
     var editingPlaylistID: String?
     /// Playlists made in Cadence, by ID. Apple Music only lets an app rename
@@ -874,7 +878,8 @@ final class AppModel {
     func problem(naming name: String, except playlist: PlaylistItem? = nil) -> String? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { return "A playlist needs a name." }
-        if playlists.contains(where: { $0.id != playlist?.id && $0.name.compare(name, options: .caseInsensitive) == .orderedSame }) {
+        if pendingPlaylistNames.contains(name.lowercased()) ||
+            playlists.contains(where: { $0.id != playlist?.id && $0.name.compare(name, options: .caseInsensitive) == .orderedSame }) {
             return "You already have a playlist called “\(name)”."
         }
         return nil
@@ -885,6 +890,7 @@ final class AppModel {
         switch prompt {
         case .create(let track): createPlaylist(named: name, with: track)
         case .createMine(let track): createMine(named: name, with: track)
+        case .duplicate(let playlist): duplicate(playlist, named: name)
         case .rename(let playlist): rename(playlist, to: name)
         case .delete(let playlist): deleteMine(playlist)
         case .createFolder(let playlist): createFolder(named: name, moving: playlist)
@@ -893,18 +899,56 @@ final class AppModel {
         }
     }
 
-    /// Makes a playlist (holding `track`, if given) and says so. Made from
-    /// nothing, its page opens once the library lists it.
-    func createPlaylist(named raw: String, with track: TrackItem? = nil) {
+    func duplicateName(for playlist: PlaylistItem) -> String {
+        let base = "\(fresh(playlist).name) Copy"
+        var name = base, n = 2
+        while (playlist.isCadence ? problem(namingMine: name) : problem(naming: name)) != nil {
+            name = "\(base) \(n)"
+            n += 1
+        }
+        return name
+    }
+
+    private func duplicate(_ playlist: PlaylistItem, named raw: String) {
+        guard playlist.isCadence else { return createPlaylist(named: raw, duplicating: playlist) }
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let problem = problem(namingMine: name) {
+            return show(Toast(text: problem, symbol: "exclamationmark.triangle.fill"))
+        }
+        guard let source = mine.playlist(id: playlist.id) else {
+            return show(Toast(text: "“\(playlist.name)” is no longer in My Playlists.", symbol: "exclamationmark.triangle.fill"))
+        }
+        // Copy stored references directly, including songs unavailable on this device.
+        let made = mine.create(named: name, songs: source.songs, copiedFrom: source.copiedFrom, folderID: source.folderID)
+        if let folderID = made.folderID { collapsedFolders.remove(folderID) }
+        show(Toast(text: "Created \(name)", symbol: "checkmark.circle.fill"))
+        navigate(.playlist(made.item))
+    }
+
+    /// Makes a library playlist. Unless started from a song, its page opens
+    /// once the library lists it.
+    func createPlaylist(named raw: String, with track: TrackItem? = nil, duplicating source: PlaylistItem? = nil) {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let problem = problem(naming: name) {
             return show(Toast(text: problem, symbol: "exclamationmark.triangle.fill"))
         }
         let provider = self.provider, moves = navigationMoves
+        pendingPlaylistNames.insert(name.lowercased())
+        if let source { show(Toast(text: "Duplicating \(source.name)…", symbol: "plus.square.on.square")) }
         Task {
+            defer {
+                if provider === self.provider { pendingPlaylistNames.remove(name.lowercased()) }
+            }
             let made: PlaylistItem?
             do {
-                made = try await provider.createPlaylist(named: name, with: track.map { [$0] } ?? [])
+                let songs: [TrackItem]
+                if let source {
+                    songs = try await self.tracks(in: source)
+                    guard provider === self.provider else { return }
+                } else {
+                    songs = track.map { [$0] } ?? []
+                }
+                made = try await provider.createPlaylist(named: name, with: songs)
             } catch {
                 Self.log.error("couldn't create a playlist: \(error.localizedDescription, privacy: .public)")
                 guard provider === self.provider else { return }
@@ -1109,6 +1153,7 @@ final class AppModel {
         editablePlaylistIDs = []
         playlistEdits = [:]
         savedTracks = [:]
+        pendingPlaylistNames = []
         resolvedMine = [:]
         editingPlaylistID = nil
         playlistPrompt = nil

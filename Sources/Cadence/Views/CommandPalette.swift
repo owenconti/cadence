@@ -259,6 +259,12 @@ struct CommandPalette: View {
         case .playlist(let route):
             let playlist = model.fresh(route)
             var list = playing(.playlist(playlist), playlist.name)
+            if !model.nowPlayingMode {
+                list.append(.init(id: "page:duplicate", group: "This page", title: "Duplicate “\(playlist.name)”…",
+                                  symbol: "plus.square.on.square", hint: "⌘D", keywords: "duplicate playlist copy clone") {
+                    model.playlistPrompt = .duplicate(playlist)
+                })
+            }
             if playlist.isCadence {
                 list.append(.init(id: "page:rename", group: "This page", title: "Rename “\(playlist.name)”…", symbol: "pencil",
                                   keywords: "name title playlist") { model.playlistPrompt = .rename(playlist) })
@@ -279,7 +285,7 @@ struct CommandPalette: View {
                 }
             } else {
                 list.append(.init(id: "page:copy", group: "This page", title: "Copy “\(playlist.name)” to My Playlists", symbol: "square.on.square",
-                                  keywords: "duplicate save sync icloud my playlists") { model.copyToMine(playlist) })
+                                  keywords: "save sync icloud my playlists") { model.copyToMine(playlist) })
                 if model.canManage(playlist) {
                     list.append(.init(id: "page:rename", group: "This page", title: "Rename “\(playlist.name)”…", symbol: "pencil",
                                       keywords: "name title playlist") { model.playlistPrompt = .rename(playlist) })
