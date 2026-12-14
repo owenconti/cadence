@@ -74,9 +74,9 @@ final class DemoProvider: MusicProvider {
         Set(playlists.map(\.id))
     }
 
-    func add(_ track: TrackItem, to playlist: PlaylistItem) async throws {
+    func add(_ tracks: [TrackItem], to playlist: PlaylistItem) async throws {
         try await pause(150)
-        library.playlistTracks[playlist.id, default: []].append(track)
+        library.playlistTracks[playlist.id, default: []].append(contentsOf: tracks)
         if let i = library.playlists.firstIndex(of: playlist) {
             library.playlists[i].trackCount = library.playlistTracks[playlist.id]?.count
         }

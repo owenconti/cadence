@@ -13,24 +13,7 @@ struct PlaylistsView: View {
         let waiting = !model.playlistsLoaded
             || (sort == .size && playlists.contains { model.size(of: $0) == nil && !model.uncountedPlaylists.contains($0.id) })
         PageScroll {
-            HStack(alignment: .lastTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Playlists").font(.display(34, .heavy))
-                    Text("\(model.playlists.count) playlists").font(.system(size: 13)).foregroundStyle(Theme.secondary)
-                        .redacted(reason: model.playlistsLoaded ? [] : .placeholder)
-                }
-                Spacer()
-                Picker("Sort", selection: $model.playlistSort) {
-                    ForEach(PlaylistSort.allCases, id: \.self) { Text($0.rawValue) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 210)
-                FilterField(prompt: "Filter playlists", text: $filter)
-                Button { model.playlistPrompt = .create(with: nil) } label: { Label("New Playlist", systemImage: "plus") }
-                    .buttonStyle(PillButtonStyle(prominent: false))
-                    .help("New Playlist (⌘N)")
-            }
+            header
 
             if waiting {
                 grid(model.playlistsLoaded ? Placeholder.playlists(playlists.count) : Placeholder.playlists(12)).skeleton()
@@ -41,6 +24,111 @@ struct PlaylistsView: View {
             }
         }
         .task { await model.refreshPlaylists() }
+    }
+
+    private var header: some View {
+        @Bindable var model = model
+        let title = VStack(alignment: .leading, spacing: 4) {
+            Text("Playlists").font(.display(34, .heavy)).lineLimit(1).fixedSize()
+            Text("\(model.playlists.count) playlists").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                .lineLimit(1).fixedSize()
+                .redacted(reason: model.playlistsLoaded ? [] : .placeholder)
+        }
+        let sort = Picker("Sort", selection: $model.playlistSort) {
+            ForEach(PlaylistSort.allCases, id: \.self) { Text($0.rawValue) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(width: 210)
+        let newButton = Button { model.playlistPrompt = .create(with: nil) } label: { Label("New Playlist", systemImage: "plus") }
+            .buttonStyle(PillButtonStyle(prominent: false))
+            .help("New Playlist (⌘N)")
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .lastTextBaseline, spacing: 10) {
+                title
+                Spacer(minLength: 16)
+                sort
+                FilterField(prompt: "Filter playlists", text: $filter)
+                newButton
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .lastTextBaseline, spacing: 10) {
+                    title
+                    Spacer(minLength: 12)
+                    newButton
+                }
+                HStack(spacing: 10) {
+                    sort
+                    Spacer(minLength: 8)
+                    FilterField(prompt: "Filter playlists", text: $filter)
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .lastTextBaseline, spacing: 10) {
+                    title
+                    Spacer(minLength: 12)
+                    newButton
+                }
+                sort
+                FilterField(prompt: "Filter playlists", text: $filter, width: nil)
+            }
+        }
+    }
+
+    private func header(count: Int) -> some View {
+        let title = VStack(alignment: .leading, spacing: 4) {
+            Text("My Playlists").font(.display(34, .heavy))
+                .lineLimit(1).fixedSize()
+            Text("\(count) \(count == 1 ? "playlist" : "playlists") · \(model.mineLocation)")
+                .font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                .lineLimit(1).fixedSize()
+                .help(model.cloudProblem ?? "")
+        }
+        let folderButton = Button { model.playlistPrompt = .createFolder(moving: nil) } label: { Image(systemName: "folder.badge.plus") }
+            .buttonStyle(IconButtonStyle(size: 34))
+            .help("New Folder in My Playlists (⌥⇧⌘N)")
+            .accessibilityLabel("New Folder")
+        let newButton = Button { model.playlistPrompt = .createMine(with: nil) } label: { Label("New Playlist", systemImage: "plus") }
+            .buttonStyle(PillButtonStyle(prominent: false))
+            .help("New Playlist in My Playlists (⇧⌘N)")
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .lastTextBaseline, spacing: 10) {
+                title
+                Spacer(minLength: 16)
+                if model.showsCloudSync { SyncNowButton() }
+                FilterField(prompt: "Filter playlists", text: $filter, width: 170)
+                CopyPlaylistMenu()
+                folderButton
+                newButton
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .lastTextBaseline, spacing: 10) {
+                    title
+                    Spacer(minLength: 12)
+                    folderButton
+                    newButton
+                }
+                HStack(spacing: 10) {
+                    FilterField(prompt: "Filter playlists", text: $filter)
+                    Spacer(minLength: 8)
+                    if model.showsCloudSync { SyncNowButton() }
+                    CopyPlaylistMenu()
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                title
+                HStack(spacing: 8) {
+                    if model.showsCloudSync { SyncNowButton(compact: true) }
+                    CopyPlaylistMenu()
+                    Spacer(minLength: 4)
+                    folderButton
+                    newButton
+                }
+                FilterField(prompt: "Filter playlists", text: $filter, width: nil)
+            }
+        }
     }
 
     private func grid(_ playlists: [PlaylistItem]) -> some View {
@@ -82,27 +170,7 @@ struct MyPlaylistsView: View {
         let all = model.myPlaylists
         let groups = MyPlaylistGroups(model: model, filter: filter)
         PageScroll {
-            HStack(alignment: .lastTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("My Playlists").font(.display(34, .heavy))
-                        .lineLimit(1).fixedSize()
-                    Text("\(all.count) \(all.count == 1 ? "playlist" : "playlists") · \(model.mineLocation)")
-                        .font(.system(size: 13)).foregroundStyle(Theme.secondary)
-                        .lineLimit(1).fixedSize()
-                        .help(model.cloudProblem ?? "")
-                }
-                Spacer()
-                if model.showsCloudSync { SyncNowButton() }
-                FilterField(prompt: "Filter playlists", text: $filter, width: 170)
-                CopyPlaylistMenu()
-                Button { model.playlistPrompt = .createFolder(moving: nil) } label: { Image(systemName: "folder.badge.plus") }
-                    .buttonStyle(IconButtonStyle(size: 34))
-                    .help("New Folder in My Playlists (⌥⇧⌘N)")
-                    .accessibilityLabel("New Folder")
-                Button { model.playlistPrompt = .createMine(with: nil) } label: { Label("New Playlist", systemImage: "plus") }
-                    .buttonStyle(PillButtonStyle(prominent: false))
-                    .help("New Playlist in My Playlists (⇧⌘N)")
-            }
+            header(count: all.count)
 
             if all.isEmpty && model.myFolders.isEmpty {
                 EmptyNote(symbol: "rectangle.stack.badge.person.crop", title: "No playlists here yet",
@@ -144,6 +212,61 @@ struct MyPlaylistsView: View {
                         grid(groups.loose)
                     }
                 }
+            }
+        }
+    }
+
+    private func header(count: Int) -> some View {
+        let title = VStack(alignment: .leading, spacing: 4) {
+            Text("My Playlists").font(.display(34, .heavy))
+                .lineLimit(1).fixedSize()
+            Text("\(count) \(count == 1 ? "playlist" : "playlists") · \(model.mineLocation)")
+                .font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                .lineLimit(1).fixedSize()
+                .help(model.cloudProblem ?? "")
+        }
+        let folderButton = Button { model.playlistPrompt = .createFolder(moving: nil) } label: { Image(systemName: "folder.badge.plus") }
+            .buttonStyle(IconButtonStyle(size: 34))
+            .help("New Folder in My Playlists (⌥⇧⌘N)")
+            .accessibilityLabel("New Folder")
+        let newButton = Button { model.playlistPrompt = .createMine(with: nil) } label: { Label("New Playlist", systemImage: "plus") }
+            .buttonStyle(PillButtonStyle(prominent: false))
+            .help("New Playlist in My Playlists (⇧⌘N)")
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .lastTextBaseline, spacing: 10) {
+                title
+                Spacer(minLength: 16)
+                if model.showsCloudSync { SyncNowButton() }
+                FilterField(prompt: "Filter playlists", text: $filter, width: 170)
+                CopyPlaylistMenu()
+                folderButton
+                newButton
+            }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .lastTextBaseline, spacing: 10) {
+                    title
+                    Spacer(minLength: 12)
+                    folderButton
+                    newButton
+                }
+                HStack(spacing: 10) {
+                    FilterField(prompt: "Filter playlists", text: $filter)
+                    Spacer(minLength: 8)
+                    if model.showsCloudSync { SyncNowButton() }
+                    CopyPlaylistMenu()
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                title
+                HStack(spacing: 8) {
+                    if model.showsCloudSync { SyncNowButton(compact: true) }
+                    CopyPlaylistMenu()
+                    Spacer(minLength: 4)
+                    folderButton
+                    newButton
+                }
+                FilterField(prompt: "Filter playlists", text: $filter, width: nil)
             }
         }
     }
@@ -301,6 +424,33 @@ struct PlaylistContextMenu: View {
     }
 }
 
+/// An album card's right-click or long-press menu.
+struct AlbumContextMenu: View {
+    @Environment(AppModel.self) private var model
+    let album: AlbumItem
+
+    var body: some View {
+        Button("Play", systemImage: "play.fill") { Task { await model.play(.album(album)) } }
+        Button("Shuffle", systemImage: "shuffle") { Task { await model.play(.album(album), shuffled: true) } }
+        Divider()
+        AddToPlaylistMenu(album: album)
+        Divider()
+        Button("Go to Artist", systemImage: "person") { model.openArtist(id: album.artistID, name: album.artistName) }
+    }
+}
+
+/// Right-click or long-press menu for a Discover shelf item (album or playlist).
+struct ShelfItemContextMenu: View {
+    let item: ShelfItem
+
+    var body: some View {
+        switch item {
+        case .album(let album): AlbumContextMenu(album: album)
+        case .playlist(let playlist): PlaylistContextMenu(playlist: playlist)
+        }
+    }
+}
+
 /// A folder (or, nil, "not in a folder") that playlists dragged from My
 /// Playlists can be dropped on, lit while one is over it.
 struct FolderDropArea<Content: View>: View {
@@ -442,6 +592,7 @@ struct AlbumDetailView: View {
             artwork: album.artwork,
             source: .album(album),
             showArtwork: false,
+            album: album,
             load: { try await model.provider.tracks(in: album) }
         )
     }
@@ -460,6 +611,8 @@ struct CollectionDetailView: View {
     let showArtwork: Bool
     /// The playlist this is, for managing it.
     var playlist: PlaylistItem?
+    /// The album this is, for adding it to a playlist.
+    var album: AlbumItem?
     let load: () async throws -> [TrackItem]
 
     @State private var tracks: Loadable<[TrackItem]> = .loading
@@ -488,7 +641,7 @@ struct CollectionDetailView: View {
         return PageScroll {
             HStack(alignment: .bottom, spacing: 30) {
                 ArtworkView(source: artwork, cornerRadius: 16, resolution: 600)
-                    .frame(minWidth: playlist == nil ? 230 : 100, maxWidth: 230)
+                    .frame(minWidth: 100, maxWidth: 230)
                     .shadow(color: artwork.palette.primary.opacity(0.35), radius: 40, y: 18)
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -504,7 +657,7 @@ struct CollectionDetailView: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) {
                             playbackButtons(shown, disabled: all.isEmpty)
-                            copyButton
+                            secondaryAction(all)
                             manageMenu
                         }
                         VStack(alignment: .leading, spacing: 10) {
@@ -512,7 +665,7 @@ struct CollectionDetailView: View {
                                 playbackButtons(shown, disabled: all.isEmpty)
                                 manageMenu
                             }
-                            copyButton
+                            secondaryAction(all)
                         }
                     }
                     .padding(.top, 6)
@@ -561,11 +714,22 @@ struct CollectionDetailView: View {
             .disabled(disabled)
     }
 
-    @ViewBuilder private var copyButton: some View {
+    @ViewBuilder
+    private func secondaryAction(_ all: [TrackItem]) -> some View {
         if let playlist, !playlist.isCadence {
             Button { model.copyToMine(playlist) } label: { Label("Copy to My Playlists", systemImage: "square.on.square") }
                 .buttonStyle(PillButtonStyle(prominent: false))
                 .help("Make a copy in My Playlists, synced to all your devices")
+        } else if let album {
+            Menu { AddToPlaylistMenuItems(model: model, seed: .album(album, tracks: all.isEmpty ? nil : all)) } label: {
+                Label("Add to Playlist", systemImage: "text.badge.plus")
+            }
+            .menuIndicator(.hidden)
+            .menuOrder(.fixed)
+            .buttonStyle(PillButtonStyle(prominent: false))
+            .fixedSize()
+            .disabled(all.isEmpty)
+            .help("Add all songs from this album to a playlist")
         }
     }
 

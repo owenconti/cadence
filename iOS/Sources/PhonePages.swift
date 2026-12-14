@@ -69,6 +69,7 @@ struct PhoneDiscover: View {
                     MediaCard(title: item.title, subtitle: item.subtitle, artwork: item.artwork, width: 156) {
                         model.open(item)
                     }
+                    .contextMenu { ShelfItemContextMenu(item: item) }
                 }
             }
         }
@@ -91,6 +92,7 @@ struct PhoneDiscover: View {
                               artwork: album.artwork, width: 156) {
                         model.navigate(.album(album))
                     }
+                    .contextMenu { AlbumContextMenu(album: album) }
                 }
             }
         }
@@ -118,10 +120,7 @@ private struct PhoneQuickTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
-        .contextMenu {
-            Button("Play", systemImage: "play.fill") { Task { await model.play(item) } }
-            Button("Shuffle", systemImage: "shuffle") { Task { await model.play(item, shuffled: true) } }
-        }
+        .contextMenu { ShelfItemContextMenu(item: item) }
     }
 }
 
@@ -326,7 +325,7 @@ struct PhoneAlbumPage: View {
     var body: some View {
         PhoneCollection(kind: ["Album", album.year].compactMap { $0 }.joined(separator: " · "), title: album.title,
                         byline: album.artistName, onByline: { model.openArtist(id: album.artistID, name: album.artistName) },
-                        summary: nil, artwork: album.artwork, source: .album(album), showArtwork: false) {
+                        summary: nil, artwork: album.artwork, source: .album(album), showArtwork: false, album: album) {
             try await model.provider.tracks(in: album)
         }
     }
@@ -345,6 +344,8 @@ struct PhoneCollection: View {
     let showArtwork: Bool
     /// The playlist this is, for managing it.
     var playlist: PlaylistItem?
+    /// The album this is, for adding it to a playlist.
+    var album: AlbumItem?
     let load: () async throws -> [TrackItem]
 
     @State private var tracks: Loadable<[TrackItem]> = .loading
@@ -411,6 +412,13 @@ struct PhoneCollection: View {
                         Label("Copy to My Playlists", systemImage: "square.on.square").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PillButtonStyle(prominent: false))
+                } else if let album {
+                    Menu { AddToPlaylistMenuItems(model: model, seed: .album(album, tracks: all.isEmpty ? nil : all)) } label: {
+                        Label("Add to Playlist", systemImage: "text.badge.plus").frame(maxWidth: .infinity)
+                    }
+                    .menuOrder(.fixed)
+                    .buttonStyle(PillButtonStyle(prominent: false))
+                    .disabled(all.isEmpty)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -588,6 +596,7 @@ struct PhoneArtistPage: View {
                     MediaCard(title: album.title, subtitle: album.year ?? "Album", artwork: album.artwork, width: 156) {
                         model.navigate(.album(album))
                     }
+                    .contextMenu { AlbumContextMenu(album: album) }
                 }
             }
         }

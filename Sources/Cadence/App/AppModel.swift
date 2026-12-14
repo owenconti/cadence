@@ -15,13 +15,35 @@ struct Toast: Equatable {
     var symbol: String
 }
 
-/// Asks for a playlist's name: a new one (holding a song, if given), in
-/// Apple Music or My Playlists, or a new name for one Cadence can rename. Or
+/// What a playlist addition or new playlist starts with: a song or an album.
+enum PlaylistSeed: Equatable {
+    case track(TrackItem)
+    case album(AlbumItem, tracks: [TrackItem]? = nil)
+
+    var id: String {
+        switch self {
+        case .track(let track): "track:\(track.id)"
+        case .album(let album, _): "album:\(album.id)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .track(let track): track.title
+        case .album(let album, _): album.title
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+}
+
+/// Asks for a playlist's name: a new one (holding a song or album, if given),
+/// in Apple Music or My Playlists, or a new name for one Cadence can rename. Or
 /// whether to delete one of My Playlists. Or the same for a folder in My
 /// Playlists (a new one can take a playlist straight in).
 enum PlaylistPrompt: Identifiable, Equatable {
-    case create(with: TrackItem?)
-    case createMine(with: TrackItem?)
+    case create(with: PlaylistSeed?)
+    case createMine(with: PlaylistSeed?)
     case duplicate(PlaylistItem)
     case rename(PlaylistItem)
     case delete(PlaylistItem)
@@ -31,8 +53,8 @@ enum PlaylistPrompt: Identifiable, Equatable {
 
     var id: String {
         switch self {
-        case .create(let track): "create:\(track?.id ?? "")"
-        case .createMine(let track): "create-mine:\(track?.id ?? "")"
+        case .create(let seed): "create:\(seed?.id ?? "")"
+        case .createMine(let seed): "create-mine:\(seed?.id ?? "")"
         case .duplicate(let playlist): "duplicate:\(playlist.id)"
         case .rename(let playlist): "rename:\(playlist.id)"
         case .delete(let playlist): "delete:\(playlist.id)"
@@ -571,6 +593,14 @@ final class AppModel {
         UserDefaults.standard.set(playlistChangedAt, forKey: Self.changedKey)
     }
 
+    /// Adds a song or an entire album to the end of one of the user's playlists.
+    func add(_ seed: PlaylistSeed, to playlist: PlaylistItem) {
+        switch seed {
+        case .track(let track): add(track, to: playlist)
+        case .album(let album, let tracks): add(album, tracks: tracks, to: playlist)
+        }
+    }
+
     /// Adds a song to the end of one of the user's playlists, and says so.
     func add(_ track: TrackItem, to playlist: PlaylistItem) {
         let provider = self.provider
@@ -600,6 +630,63 @@ final class AppModel {
             }
             guard provider === self.provider else { return }
             show(Toast(text: "Added “\(track.title)” to \(playlist.name)", symbol: "checkmark.circle.fill"))
+            await playlistChanged(playlist)
+        }
+    }
+
+    /// Adds all songs of an album to the end of one of the user's playlists,
+    /// in order, and says so.
+    func add(_ album: AlbumItem, tracks: [TrackItem]? = nil, to playlist: PlaylistItem) {
+        let provider = self.provider
+        if playlist.isCadence {
+            guard let target = mine.playlist(id: playlist.id) else { return }
+            show(Toast(text: "Adding “\(album.title)” to \(target.name)…", symbol: "text.badge.plus"))
+            Task {
+                let songs: [TrackItem]
+                do {
+                    songs = if let tracks { tracks } else { try await provider.tracks(in: album) }
+                } catch {
+                    Self.log.error("couldn't load \(album.title, privacy: .public) to add to a playlist: \(error.localizedDescription, privacy: .public)")
+                    guard provider === self.provider else { return }
+                    show(Toast(text: "Couldn't add “\(album.title)” to \(target.name): \(error.localizedDescription)",
+                               symbol: "exclamationmark.triangle.fill"))
+                    return
+                }
+                guard provider === self.provider, let stored = mine.playlist(id: playlist.id) else { return }
+                guard !songs.isEmpty else {
+                    show(Toast(text: "“\(album.title)” has no songs to add", symbol: "exclamationmark.triangle.fill"))
+                    return
+                }
+                let refs = await provider.songRefs(for: songs, from: nil)
+                guard provider === self.provider, let stored = mine.playlist(id: playlist.id) else { return }
+                let found = refs.filter { $0.catalogID != nil || $0.libraryID != nil }
+                guard !found.isEmpty else {
+                    show(Toast(text: "Couldn't find “\(album.title)” in Apple Music", symbol: "exclamationmark.triangle.fill"))
+                    return
+                }
+                mine.append(found, to: stored.id)
+                mineChanged(stored.id)
+                let missing = refs.count - found.count
+                show(missing == 0
+                     ? Toast(text: "Added “\(album.title)” to \(stored.name)", symbol: "checkmark.circle.fill")
+                     : Toast(text: "Added \(found.count) of \(refs.count) songs from “\(album.title)” to \(stored.name)",
+                             symbol: "exclamationmark.triangle.fill"))
+            }
+            return
+        }
+        show(Toast(text: "Adding “\(album.title)” to \(playlist.name)…", symbol: "text.badge.plus"))
+        Task {
+            do {
+                try await provider.add(album, tracks: tracks, to: playlist)
+            } catch {
+                Self.log.error("couldn't add \(album.title, privacy: .public) to a playlist: \(error.localizedDescription, privacy: .public)")
+                guard provider === self.provider else { return }
+                show(Toast(text: "Couldn't add “\(album.title)” to \(playlist.name): \(error.localizedDescription)",
+                           symbol: "exclamationmark.triangle.fill"))
+                return
+            }
+            guard provider === self.provider else { return }
+            show(Toast(text: "Added “\(album.title)” to \(playlist.name)", symbol: "checkmark.circle.fill"))
             await playlistChanged(playlist)
         }
     }
@@ -663,27 +750,56 @@ final class AppModel {
         return nil
     }
 
-    /// Makes one of My Playlists (holding `track`, if given); made from
+    /// Makes one of My Playlists (holding `seed`, if given); made from
     /// nothing, its page opens.
-    func createMine(named raw: String, with track: TrackItem? = nil) {
+    func createMine(named raw: String, with seed: PlaylistSeed? = nil) {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let problem = problem(namingMine: name) {
             return show(Toast(text: problem, symbol: "exclamationmark.triangle.fill"))
         }
-        guard let track else {
+        guard let seed else {
             let made = mine.create(named: name)
             show(Toast(text: "Created \(name)", symbol: "checkmark.circle.fill"))
             navigate(.playlist(made.item))
             return
         }
         let provider = self.provider
+        if case .album = seed { show(Toast(text: "Creating \(name)…", symbol: "plus")) }
         Task {
-            let refs = await provider.songRefs(for: [track], from: nil).filter { $0.catalogID != nil || $0.libraryID != nil }
+            let songs: [TrackItem]
+            switch seed {
+            case .track(let track):
+                songs = [track]
+            case .album(let album, let loaded):
+                do {
+                    songs = if let loaded { loaded } else { try await provider.tracks(in: album) }
+                } catch {
+                    guard provider === self.provider else { return }
+                    show(Toast(text: "Couldn't create \(name): \(error.localizedDescription)", symbol: "exclamationmark.triangle.fill"))
+                    return
+                }
+                guard provider === self.provider else { return }
+                guard !songs.isEmpty else {
+                    show(Toast(text: "“\(album.title)” has no songs to add", symbol: "exclamationmark.triangle.fill"))
+                    return
+                }
+            }
+            let refs = await provider.songRefs(for: songs, from: nil)
             guard provider === self.provider else { return }
-            mine.create(named: name, songs: refs)
-            show(refs.isEmpty
-                 ? Toast(text: "Created \(name), but couldn't find “\(track.title)” in Apple Music", symbol: "exclamationmark.triangle.fill")
-                 : Toast(text: "Created \(name) with “\(track.title)”", symbol: "checkmark.circle.fill"))
+            if let problem = problem(namingMine: name) {
+                show(Toast(text: problem, symbol: "exclamationmark.triangle.fill"))
+                return
+            }
+            let found = refs.filter { $0.catalogID != nil || $0.libraryID != nil }
+            mine.create(named: name, songs: found)
+            if found.isEmpty {
+                show(Toast(text: "Created \(name), but couldn't find “\(seed.title)” in Apple Music", symbol: "exclamationmark.triangle.fill"))
+            } else if found.count < refs.count {
+                show(Toast(text: "Created \(name) with \(found.count) of \(refs.count) songs from “\(seed.title)”",
+                           symbol: "exclamationmark.triangle.fill"))
+            } else {
+                show(Toast(text: "Created \(name) with “\(seed.title)”", symbol: "checkmark.circle.fill"))
+            }
         }
     }
 
@@ -888,8 +1004,8 @@ final class AppModel {
     /// What the name prompt's button does.
     func submit(_ prompt: PlaylistPrompt, name: String) {
         switch prompt {
-        case .create(let track): createPlaylist(named: name, with: track)
-        case .createMine(let track): createMine(named: name, with: track)
+        case .create(let seed): createPlaylist(named: name, with: seed)
+        case .createMine(let seed): createMine(named: name, with: seed)
         case .duplicate(let playlist): duplicate(playlist, named: name)
         case .rename(let playlist): rename(playlist, to: name)
         case .delete(let playlist): deleteMine(playlist)
@@ -925,16 +1041,20 @@ final class AppModel {
         navigate(.playlist(made.item))
     }
 
-    /// Makes a library playlist. Unless started from a song, its page opens
-    /// once the library lists it.
-    func createPlaylist(named raw: String, with track: TrackItem? = nil, duplicating source: PlaylistItem? = nil) {
+    /// Makes a library playlist. Unless started from a song or album, its page
+    /// opens once the library lists it.
+    func createPlaylist(named raw: String, with seed: PlaylistSeed? = nil, duplicating source: PlaylistItem? = nil) {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let problem = problem(naming: name) {
             return show(Toast(text: problem, symbol: "exclamationmark.triangle.fill"))
         }
         let provider = self.provider, moves = navigationMoves
         pendingPlaylistNames.insert(name.lowercased())
-        if let source { show(Toast(text: "Duplicating \(source.name)…", symbol: "plus.square.on.square")) }
+        if let source {
+            show(Toast(text: "Duplicating \(source.name)…", symbol: "plus.square.on.square"))
+        } else if case .album = seed {
+            show(Toast(text: "Creating \(name)…", symbol: "plus"))
+        }
         Task {
             defer {
                 if provider === self.provider { pendingPlaylistNames.remove(name.lowercased()) }
@@ -946,7 +1066,17 @@ final class AppModel {
                     songs = try await self.tracks(in: source)
                     guard provider === self.provider else { return }
                 } else {
-                    songs = track.map { [$0] } ?? []
+                    switch seed {
+                    case .track(let track):
+                        songs = [track]
+                    case .album(let album, let loaded):
+                        let albumTracks = if let loaded { loaded } else { try await provider.tracks(in: album) }
+                        guard provider === self.provider else { return }
+                        guard !albumTracks.isEmpty else { throw ProviderError.emptyAlbum }
+                        songs = albumTracks
+                    case nil:
+                        songs = []
+                    }
                 }
                 made = try await provider.createPlaylist(named: name, with: songs)
             } catch {
@@ -957,7 +1087,7 @@ final class AppModel {
             }
             guard provider === self.provider else { return }
             if let made { createdPlaylistIDs.insert(made.id); noteChanged(made.id) }
-            show(Toast(text: track.map { "Created \(name) with “\($0.title)”" } ?? "Created \(name)", symbol: "checkmark.circle.fill"))
+            show(Toast(text: seed.map { "Created \(name) with “\($0.title)”" } ?? "Created \(name)", symbol: "checkmark.circle.fill"))
             // Apple Music's library can take a while to list it.
             for delay in provider.isLive ? [0, 2, 4, 8] : [0] {
                 if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
@@ -967,7 +1097,7 @@ final class AppModel {
                     ?? playlists.first { $0.name == name }
                 guard let found else { continue }
                 if made != nil { createdPlaylistIDs.insert(found.id) }
-                if track == nil, moves == navigationMoves { navigate(.playlist(found)) }
+                if seed == nil, moves == navigationMoves { navigate(.playlist(found)) }
                 return
             }
         }
@@ -1322,7 +1452,7 @@ final class AppModel {
                 case []: palette.runSelection()
                 case .command where entry?.playNext != nil: palette.runSelection(.playNext)
                 case .option where entry?.addToQueue != nil: palette.runSelection(.addToQueue)
-                case .shift where entry?.track != nil: palette.runSelection(.addToPlaylist)
+                case .shift where entry?.track != nil || entry?.album != nil: palette.runSelection(.addToPlaylist)
                 case .option: palette.runSelection()
                 default: return false
                 }

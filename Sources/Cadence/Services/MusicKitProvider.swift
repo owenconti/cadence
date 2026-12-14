@@ -6,12 +6,14 @@ enum ProviderError: LocalizedError {
     case tooLong(Int)
     case notEditable
     case notInCatalog
+    case emptyAlbum
 
     var errorDescription: String? {
         switch self {
         case .tooLong(let count): "Stopped at \(count) items; that's longer than Cadence shows."
         case .notEditable: "Apple Music doesn't let Cadence change that playlist."
         case .notInCatalog: "Apple Music's catalog doesn't have this song, so there are no versions to look through."
+        case .emptyAlbum: "This album has no songs to add."
         }
     }
 }
@@ -139,20 +141,36 @@ final class MusicKitProvider: MusicProvider {
         return Set(ids.keys)
     }
 
-    func add(_ track: TrackItem, to playlist: PlaylistItem) async throws {
+    func add(_ tracks: [TrackItem], to playlist: PlaylistItem) async throws {
+        guard !tracks.isEmpty else { return }
         #if os(iOS)
-        guard let song = track.song, let target = playlist.playlist else { throw ProviderError.notEditable }
-        try await MusicLibrary.shared.add(song, to: target)
+        let songs = tracks.compactMap(\.song)
+        guard songs.count == tracks.count, let target = playlist.playlist else { throw ProviderError.notEditable }
+        for song in songs {
+            try await MusicLibrary.shared.add(song, to: target)
+        }
         #else
         guard let target = apiPlaylistIDs[playlist.id] else { throw ProviderError.notEditable }
-        let song = await apiSongReference(track)
-        var request = URLRequest(url: URL(string: "https://api.music.apple.com/v1/me/library/playlists/\(target)/tracks")!)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: ["data": [["id": song.id, "type": song.type]]])
-        _ = try await MusicDataRequest(urlRequest: request).response()
+        let songs = await apiSongReferences(for: tracks)
+        let url = URL(string: "https://api.music.apple.com/v1/me/library/playlists/\(target)/tracks")!
+        for start in stride(from: 0, to: songs.count, by: 100) {
+            let chunk = Array(songs[start..<min(start + 100, songs.count)])
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["data": chunk])
+            _ = try await MusicDataRequest(urlRequest: request).response()
+        }
         #endif
     }
+
+    #if os(iOS)
+    func add(_ album: AlbumItem, tracks: [TrackItem]?, to playlist: PlaylistItem) async throws {
+        if let tracks, tracks.isEmpty { throw ProviderError.emptyAlbum }
+        guard let source = album.album, let target = playlist.playlist else { throw ProviderError.notEditable }
+        try await MusicLibrary.shared.add(source, to: target)
+    }
+    #endif
 
     #if os(iOS)
     let canEditPlaylists = true
@@ -168,11 +186,7 @@ final class MusicKitProvider: MusicProvider {
             : try await MusicLibrary.shared.createPlaylist(name: name, items: songs)
         return PlaylistItem(playlist)
         #else
-        var songs: [[String: String]] = []
-        for track in tracks {
-            let song = await apiSongReference(track)
-            songs.append(["id": song.id, "type": song.type])
-        }
+        let songs = await apiSongReferences(for: tracks)
         var body: [String: Any] = ["attributes": ["name": name]]
         if !songs.isEmpty { body["relationships"] = ["tracks": ["data": songs]] }
         var request = URLRequest(url: URL(string: "https://api.music.apple.com/v1/me/library/playlists")!)
@@ -434,9 +448,30 @@ final class MusicKitProvider: MusicProvider {
         return found
     }
 
+    /// Resolves API song references in order, a few at a time.
+    private func apiSongReferences(for tracks: [TrackItem]) async -> [[String: String]] {
+        await withTaskGroup(of: (Int, [String: String]).self) { group in
+            var refs = [[String: String]?](repeating: nil, count: tracks.count)
+            var pending = Array(tracks.enumerated())[...]
+            func next() {
+                guard let (i, track) = pending.popFirst() else { return }
+                group.addTask { @MainActor in
+                    let song = await Self.apiSongReference(track)
+                    return (i, ["id": song.id, "type": song.type])
+                }
+            }
+            for _ in 0..<8 { next() }
+            for await (i, ref) in group {
+                refs[i] = ref
+                next()
+            }
+            return refs.compactMap { $0 }
+        }
+    }
+
     /// How the API names a song: a library song by its "i." ID, anything else
     /// as a catalog song.
-    private func apiSongReference(_ track: TrackItem) async -> (id: String, type: String) {
+    private static func apiSongReference(_ track: TrackItem) async -> (id: String, type: String) {
         if track.id.hasPrefix("i.") { return (track.id, "library-songs") }
         // A song in a playlist has a local numeric ID; the library knows it
         // under its "i." one.

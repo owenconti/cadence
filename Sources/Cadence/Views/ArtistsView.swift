@@ -12,14 +12,22 @@ struct ArtistsView: View {
         }
 
         PageScroll {
-            HStack(alignment: .lastTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Artists").font(.display(34, .heavy))
-                    Text("\(all.count) in your library").font(.system(size: 13)).foregroundStyle(Theme.secondary)
-                        .redacted(reason: all.isEmpty && isLoading ? .placeholder : [])
+            let title = VStack(alignment: .leading, spacing: 4) {
+                Text("Artists").font(.display(34, .heavy)).lineLimit(1).fixedSize()
+                Text("\(all.count) in your library").font(.system(size: 13)).foregroundStyle(Theme.secondary)
+                    .lineLimit(1).fixedSize()
+                    .redacted(reason: all.isEmpty && isLoading ? .placeholder : [])
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .lastTextBaseline, spacing: 12) {
+                    title
+                    Spacer(minLength: 16)
+                    FilterField(prompt: "Filter by name or genre", text: $filter)
                 }
-                Spacer()
-                FilterField(prompt: "Filter by name or genre", text: $filter)
+                VStack(alignment: .leading, spacing: 12) {
+                    title
+                    FilterField(prompt: "Filter by name or genre", text: $filter, width: nil)
+                }
             }
 
             switch artists {
@@ -155,6 +163,7 @@ struct ArtistDetailView: View {
                     } play: {
                         Task { await model.play(.album(album)) }
                     }
+                    .contextMenu { AlbumContextMenu(album: album) }
                 }
             }
         }

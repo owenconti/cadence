@@ -57,6 +57,7 @@ struct DiscoverView: View {
                     } play: {
                         Task { await model.play(item) }
                     }
+                    .contextMenu { ShelfItemContextMenu(item: item) }
                 }
             }
         }
@@ -85,6 +86,7 @@ struct DiscoverView: View {
                     } play: {
                         Task { await model.play(.album(album)) }
                     }
+                    .contextMenu { AlbumContextMenu(album: album) }
                 }
             }
         }
@@ -117,5 +119,6 @@ private struct QuickTile: View {
         .contentShape(Rectangle())
         .onHover { h in withAnimation(.snappy(duration: 0.18)) { hovering = h } }
         .onTapGesture { model.open(item) }
+        .contextMenu { ShelfItemContextMenu(item: item) }
     }
 }

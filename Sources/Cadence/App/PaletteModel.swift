@@ -23,9 +23,16 @@ final class PaletteModel {
         var addToQueue: (@MainActor () -> Void)?
         /// The song, for ⇧↩ (add to a playlist) and its right-click menu.
         var track: TrackItem?
+        /// The album, for ⇧↩ (add to a playlist) and its right-click menu.
+        var album: AlbumItem?
 
         func matches(_ query: String) -> Bool {
-            query.isEmpty || title.localizedCaseInsensitiveContains(query) || keywords.localizedCaseInsensitiveContains(query)
+            guard !query.isEmpty else { return true }
+            if title.localizedCaseInsensitiveContains(query) || keywords.localizedCaseInsensitiveContains(query) { return true }
+            let words = query.split(whereSeparator: \.isWhitespace)
+            return words.count > 1 && words.allSatisfy {
+                title.localizedCaseInsensitiveContains($0) || keywords.localizedCaseInsensitiveContains($0)
+            }
         }
     }
 
@@ -33,8 +40,8 @@ final class PaletteModel {
     var query = ""
     var entries: [Entry] = []
     var selection = 0
-    /// While set, the palette lists playlists to add this song to.
-    private(set) var addingToPlaylist: TrackItem?
+    /// While set, the palette lists playlists to add this song or album to.
+    private(set) var addingToPlaylist: PlaylistSeed?
     /// The search to go back to from choosing a playlist.
     @ObservationIgnored private var previousQuery: String?
 
@@ -55,8 +62,18 @@ final class PaletteModel {
     /// Lists the playlists `track` can be added to; Esc goes back to the
     /// search it came from, if any.
     func choosePlaylist(for track: TrackItem) {
+        choosePlaylist(for: .track(track))
+    }
+
+    /// Lists the playlists `album` can be added to; Esc goes back to the
+    /// search it came from, if any.
+    func choosePlaylist(for album: AlbumItem) {
+        choosePlaylist(for: .album(album))
+    }
+
+    func choosePlaylist(for seed: PlaylistSeed) {
         previousQuery = isPresented ? query : nil
-        addingToPlaylist = track
+        addingToPlaylist = seed
         query = ""
         selection = 0
         isPresented = true
@@ -82,6 +99,7 @@ final class PaletteModel {
         let entry = entries[selection]
         if run == .addToPlaylist {
             if let track = entry.track { choosePlaylist(for: track) }
+            else if let album = entry.album { choosePlaylist(for: album) }
             return
         }
         let action: (@MainActor () -> Void)? = switch run {

@@ -49,9 +49,18 @@ private struct FileMenuItems: View {
             .keyboardShortcut("n", modifiers: [.command, .shift])
         Button("New Folder in My Playlists…") { if model.phase == .ready { model.playlistPrompt = .createFolder(moving: nil) } }
             .keyboardShortcut("n", modifiers: [.command, .option, .shift])
-        if model.phase == .ready, !model.nowPlayingMode, case .playlist(let playlist) = model.route {
-            Button("Duplicate Playlist…") { model.playlistPrompt = .duplicate(model.fresh(playlist)) }
-                .keyboardShortcut("d")
+        if model.phase == .ready, !model.nowPlayingMode {
+            switch model.route {
+            case .playlist(let playlist):
+                Button("Duplicate Playlist…") { model.playlistPrompt = .duplicate(model.fresh(playlist)) }
+                    .keyboardShortcut("d")
+            case .album(let album):
+                Menu("Add Album to Playlist") {
+                    AddToPlaylistMenuItems(model: model, seed: .album(album))
+                }
+            default:
+                EmptyView()
+            }
         }
         Divider()
         Button("Close Window") { NSApp.appWindow?.performClose(nil) }
@@ -151,16 +160,7 @@ private struct PlaybackMenuItems: View {
                 model.openVersions(of: track)
             }
             Menu("Add Current Song to Playlist") {
-                Button("New Playlist…") { model.playlistPrompt = .create(with: track) }
-                Button("New Playlist in My Playlists…") { model.playlistPrompt = .createMine(with: track) }
-                AddToMyPlaylistsItems(model: model, track: track)
-                if !model.addablePlaylists.isEmpty {
-                    Section("Apple Music") {
-                        ForEach(model.addablePlaylists) { playlist in
-                            Button(playlist.name) { model.add(track, to: playlist) }
-                        }
-                    }
-                }
+                AddToPlaylistMenuItems(model: model, seed: .track(track))
             }
         }
         Divider()

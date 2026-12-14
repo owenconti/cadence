@@ -23,8 +23,10 @@ protocol MusicProvider: AnyObject {
     /// Which of `playlists` songs can be added to: the user's own, not
     /// smart playlists or ones followed from someone else.
     func editablePlaylistIDs(in playlists: [PlaylistItem]) async -> Set<String>
-    /// Adds a song to the end of one of the user's playlists.
-    func add(_ track: TrackItem, to playlist: PlaylistItem) async throws
+    /// Adds songs to the end of one of the user's playlists, in order.
+    func add(_ tracks: [TrackItem], to playlist: PlaylistItem) async throws
+    /// Adds an album's songs to the end of one of the user's playlists, in order.
+    func add(_ album: AlbumItem, tracks: [TrackItem]?, to playlist: PlaylistItem) async throws
     /// Makes a playlist in the user's library, starting with `tracks`. Nil
     /// when the library doesn't say yet which playlist it is (the Mac, where
     /// it's made through the Apple Music API and shows up a little later).
@@ -50,4 +52,17 @@ protocol MusicProvider: AnyObject {
     /// The song's other versions in the catalog: its clean or explicit
     /// counterpart, and live, acoustic, remixed or edited takes.
     func versions(of track: TrackItem) async throws -> SongVersions
+}
+
+extension MusicProvider {
+    func add(_ track: TrackItem, to playlist: PlaylistItem) async throws {
+        try await add([track], to: playlist)
+    }
+
+    func add(_ album: AlbumItem, tracks: [TrackItem]?, to playlist: PlaylistItem) async throws {
+        let songs: [TrackItem]
+        if let tracks { songs = tracks } else { songs = try await self.tracks(in: album) }
+        guard !songs.isEmpty else { throw ProviderError.emptyAlbum }
+        try await add(songs, to: playlist)
+    }
 }

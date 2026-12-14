@@ -24,8 +24,8 @@ private struct PlaylistPromptHost: ViewModifier {
                 Button("Cancel", role: .cancel) {}
             } message: { prompt in
                 switch prompt {
-                case .create(let track?): Text("It starts with “\(track.title)”.")
-                case .createMine(let track): Text((track.map { "It starts with “\($0.title)”. " } ?? "") + "My Playlists sync through iCloud to all your devices.")
+                case .create(let seed?): Text("It starts with “\(seed.title)”.")
+                case .createMine(let seed): Text((seed.map { "It starts with “\($0.title)”. " } ?? "") + "My Playlists sync through iCloud to all your devices.")
                 case .duplicate(let playlist):
                     let destination = playlist.isCadence ? "My Playlists" : model.provider.displayName
                     Text("Copy all songs from “\(playlist.name)” to a new playlist in \(destination).")
@@ -85,11 +85,20 @@ private extension PlaylistPrompt {
     }
 }
 
-/// My Playlists a song can be added to: those in no folder, then a submenu
-/// per folder. Takes the model itself so the app's menus can use it.
+/// My Playlists a song or album can be added to: those in no folder, then a
+/// submenu per folder. Takes the model itself so the app's menus can use it.
 struct AddToMyPlaylistsItems: View {
     let model: AppModel
-    let track: TrackItem
+    let seed: PlaylistSeed
+
+    init(model: AppModel, seed: PlaylistSeed) {
+        self.model = model
+        self.seed = seed
+    }
+
+    init(model: AppModel, track: TrackItem) {
+        self.init(model: model, seed: .track(track))
+    }
 
     private func newest(in folder: PlaylistFolder) -> Date {
         model.myPlaylists(in: folder).compactMap { model.lastChange(of: $0) }.max() ?? .distantPast
@@ -104,12 +113,12 @@ struct AddToMyPlaylistsItems: View {
                 ForEach(folders) { folder in
                     Menu(folder.name, systemImage: "folder") {
                         ForEach(model.byLastChange(model.myPlaylists(in: folder))) { playlist in
-                            Button(playlist.name) { model.add(track, to: playlist) }
+                            Button(playlist.name) { model.add(seed, to: playlist) }
                         }
                     }
                 }
                 ForEach(loose) { playlist in
-                    Button(playlist.name) { model.add(track, to: playlist) }
+                    Button(playlist.name) { model.add(seed, to: playlist) }
                 }
             }
         }
@@ -140,24 +149,35 @@ struct MoveToFolderMenu: View {
     }
 }
 
-/// "New Playlist…" and the playlists a song can be added to, for its menus.
+/// "New Playlist…" and the playlists a song or album can be added to, for its menus.
 struct AddToPlaylistMenu: View {
     @Environment(AppModel.self) private var model
-    let track: TrackItem
+    let seed: PlaylistSeed
     var title = "Add to Playlist"
 
+    init(track: TrackItem, title: String = "Add to Playlist") {
+        self.seed = .track(track)
+        self.title = title
+    }
+
+    init(album: AlbumItem, tracks: [TrackItem]? = nil, title: String = "Add to Playlist") {
+        self.seed = .album(album, tracks: tracks)
+        self.title = title
+    }
+
     var body: some View {
-        Menu(title, systemImage: "text.badge.plus") { AddToPlaylistItems(track: track) }
+        Menu(title, systemImage: "text.badge.plus") { AddToPlaylistMenuItems(model: model, seed: seed) }
     }
 }
 
 /// The Add to Playlist menu as a round icon button, for Now Playing.
 struct AddToPlaylistButton: View {
+    @Environment(AppModel.self) private var model
     let track: TrackItem
     var size: CGFloat = 40
 
     var body: some View {
-        Menu { AddToPlaylistItems(track: track) } label: {
+        Menu { AddToPlaylistMenuItems(model: model, seed: .track(track)) } label: {
             Image(systemName: "text.badge.plus")
                 .font(.system(size: size * 0.38, weight: .bold))
                 .foregroundStyle(Theme.text)
@@ -174,19 +194,21 @@ struct AddToPlaylistButton: View {
     }
 }
 
-private struct AddToPlaylistItems: View {
-    @Environment(AppModel.self) private var model
-    let track: TrackItem
+/// Menu items to add a song or album to a new or existing playlist. Takes the
+/// model itself so the app's menu bar can use it too.
+struct AddToPlaylistMenuItems: View {
+    let model: AppModel
+    let seed: PlaylistSeed
 
     var body: some View {
-        Button("New Playlist…", systemImage: "plus") { model.playlistPrompt = .create(with: track) }
-        Button("New Playlist in My Playlists…", systemImage: "rectangle.stack.badge.plus") { model.playlistPrompt = .createMine(with: track) }
-        AddToMyPlaylistsItems(model: model, track: track)
+        Button("New Playlist…", systemImage: "plus") { model.playlistPrompt = .create(with: seed) }
+        Button("New Playlist in My Playlists…", systemImage: "rectangle.stack.badge.plus") { model.playlistPrompt = .createMine(with: seed) }
+        AddToMyPlaylistsItems(model: model, seed: seed)
         let playlists = model.addablePlaylists
         if !playlists.isEmpty {
             Section("Apple Music") {
                 ForEach(playlists) { playlist in
-                    Button(playlist.name) { model.add(track, to: playlist) }
+                    Button(playlist.name) { model.add(seed, to: playlist) }
                 }
             }
         }

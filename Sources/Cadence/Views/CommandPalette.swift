@@ -38,10 +38,15 @@ struct CommandPalette: View {
                     } else {
                         hint("↩", "open")
                     }
-                    if palette.entries.indices.contains(palette.selection), palette.entries[palette.selection].playNext != nil {
-                        hint("⌘↩", "play next")
-                        hint("⌥↩", "add to queue")
-                        hint("⇧↩", "add to playlist")
+                    if palette.entries.indices.contains(palette.selection) {
+                        let selected = palette.entries[palette.selection]
+                        if selected.playNext != nil {
+                            hint("⌘↩", "play next")
+                            hint("⌥↩", "add to queue")
+                        }
+                        if selected.track != nil || selected.album != nil {
+                            hint("⇧↩", "add to playlist")
+                        }
                     }
                     hint("esc", palette.addingToPlaylist != nil ? "back" : "close")
                     Spacer()
@@ -75,7 +80,13 @@ struct CommandPalette: View {
                         }
                         PaletteRow(entry: entry, selected: i == palette.selection)
                             .id(entry.id)
-                            .contextMenu { if let track = entry.track { TrackMenu(track: track) } }
+                            .contextMenu {
+                                if let track = entry.track {
+                                    TrackMenu(track: track)
+                                } else if let album = entry.album {
+                                    AlbumContextMenu(album: album)
+                                }
+                            }
                             .onTapGesture {
                                 palette.selection = i
                                 palette.runSelection()
@@ -138,25 +149,33 @@ struct CommandPalette: View {
         let selected = palette.entries.indices.contains(palette.selection) ? palette.entries[palette.selection].id : nil
         let query = palette.query.trimmingCharacters(in: .whitespaces)
         var entries: [PaletteModel.Entry]
-        if let track = palette.addingToPlaylist {
+        if let seed = palette.addingToPlaylist {
             // Typing a name no playlist has offers to make it.
             let named = query.isEmpty || model.problem(naming: query) != nil ? nil : query
-            entries = [.init(id: "add:new", group: "Add “\(track.title)” to", title: named.map { "New playlist “\($0)”" } ?? "New playlist…",
-                             symbol: "plus", keywords: "create make") {
-                if let named { model.createPlaylist(named: named, with: track) } else { model.playlistPrompt = .create(with: track) }
-            }]
+            let namedMine = query.isEmpty || model.problem(namingMine: query) != nil ? nil : query
+            entries = [
+                .init(id: "add:new", group: "Add “\(seed.title)” to", title: named.map { "New playlist “\($0)”" } ?? "New playlist…",
+                      symbol: "plus", keywords: "create make apple music") {
+                    if let named { model.createPlaylist(named: named, with: seed) } else { model.playlistPrompt = .create(with: seed) }
+                },
+                .init(id: "add:new-mine", group: "Add “\(seed.title)” to",
+                      title: namedMine.map { "New playlist “\($0)” in My Playlists" } ?? "New playlist in My Playlists…",
+                      symbol: "rectangle.stack.badge.plus", keywords: "create make icloud sync mine") {
+                    if let namedMine { model.createMine(named: namedMine, with: seed) } else { model.playlistPrompt = .createMine(with: seed) }
+                },
+            ]
             entries += model.addableMine.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }.map { playlist in
-                .init(id: "add:\(playlist.id)", group: "Add “\(track.title)” to", title: playlist.name,
+                .init(id: "add:\(playlist.id)", group: "Add “\(seed.title)” to", title: playlist.name,
                       subtitle: (["My Playlists", model.folder(of: playlist)?.name, "\(playlist.trackCount ?? 0) songs"] as [String?])
                         .compactMap { $0 }.joined(separator: " · "),
                       artwork: model.artwork(for: playlist)) {
-                    model.add(track, to: playlist)
+                    model.add(seed, to: playlist)
                 }
             }
             entries += model.addablePlaylists.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }.map { playlist in
-                .init(id: "add:\(playlist.id)", group: "Add “\(track.title)” to", title: playlist.name,
+                .init(id: "add:\(playlist.id)", group: "Add “\(seed.title)” to", title: playlist.name,
                       subtitle: model.size(of: playlist).map { "\($0) songs" }, artwork: model.artwork(for: playlist)) {
-                    model.add(track, to: playlist)
+                    model.add(seed, to: playlist)
                 }
             }
             palette.entries = entries
@@ -220,9 +239,11 @@ struct CommandPalette: View {
             }
         }
         found += results.albums.prefix(4).map { album in
-            .init(id: "album:\(album.id)", group: "Albums", title: album.title, subtitle: album.artistName, artwork: album.artwork) {
+            var entry = PaletteModel.Entry(id: "album:\(album.id)", group: "Albums", title: album.title, subtitle: album.artistName, artwork: album.artwork) {
                 model.navigate(.album(album))
             }
+            entry.album = album
+            return entry
         }
         found += results.playlists.prefix(4).map(playlistEntry)
         catalog = found
@@ -294,7 +315,16 @@ struct CommandPalette: View {
             return list
 
         case .album(let album):
-            return playing(.album(album), album.title)
+            var list = playing(.album(album), album.title)
+            if !model.nowPlayingMode {
+                list.append(.init(id: "page:add-to-playlist", group: "This page",
+                                  title: "Add “\(album.title)” to a playlist…",
+                                  symbol: "text.badge.plus",
+                                  keywords: "add to playlist save album songs tracks new create") {
+                    model.palette.choosePlaylist(for: album)
+                })
+            }
+            return list
         case .myPlaylists:
             return model.myFolders.flatMap { folder -> [PaletteModel.Entry] in
                 let collapsed = model.collapsedFolders.contains(folder.id)
@@ -383,7 +413,7 @@ struct CommandPalette: View {
                 model.openVersions(of: track)
             })
             list.append(.init(id: "cmd:add-to-playlist", group: "Playback", title: "Add current song to a playlist…", subtitle: track.title,
-                              symbol: "text.badge.plus", keywords: "playlist save add song track new create") {
+                              symbol: "text.badge.plus", keywords: "add to playlist save song track new create") {
                 model.palette.choosePlaylist(for: track)
             })
             list += [

@@ -82,6 +82,7 @@ struct PhoneSearch: View {
                     MediaCard(title: playlist.name, subtitle: playlist.curator ?? "Playlist", artwork: model.artwork(for: playlist), width: 140) {
                         model.navigate(.playlist(playlist))
                     }
+                    .contextMenu { PlaylistContextMenu(playlist: playlist) }
                 }
             }
         }
@@ -115,6 +116,7 @@ struct PhoneSearch: View {
                     MediaCard(title: album.title, subtitle: album.artistName, artwork: album.artwork, width: 140) {
                         model.navigate(.album(album))
                     }
+                    .contextMenu { AlbumContextMenu(album: album) }
                 }
             }
         }
@@ -125,6 +127,7 @@ struct PhoneSearch: View {
                     MediaCard(title: playlist.name, subtitle: playlist.curator ?? "Playlist", artwork: model.artwork(for: playlist), width: 140) {
                         model.navigate(.playlist(playlist))
                     }
+                    .contextMenu { PlaylistContextMenu(playlist: playlist) }
                 }
             }
         }

@@ -45,6 +45,7 @@ enum CheckHooks {
     private static var lastPress = ""
     private static var lastRun = ""
     private static var duplicatedMine = false
+    private static var addedAlbumMine = false
     private static var running = false
     private static var activity: NSObjectProtocol?
     private static let keys: [String: (String, UInt16, NSEvent.ModifierFlags)] = [
@@ -213,6 +214,7 @@ enum CheckHooks {
             "addablePlaylists": model.addablePlaylists.count,
             "createdPlaylists": model.playlists.filter { model.createdPlaylistIDs.contains($0.id) }.map(\.name),
             "duplicatedMine": duplicatedMine,
+            "addedAlbumMine": addedAlbumMine,
             "engineQueueIDs": (model.player.engine as? SimulatedEngine)?.entries.map(\.id).joined(separator: ",") ?? "",
             "engineIndex": (model.player.engine as? SimulatedEngine)?.index ?? -1,
             "enginePlaying": model.player.engine.isPlaying,
@@ -312,12 +314,40 @@ enum CheckHooks {
         case "create-playlist":
             // create-playlist NAME [N I]: optionally with song I of playlist N.
             guard words.count > 1 else { return }
-            var track: TrackItem?
+            var seed: PlaylistSeed?
             if words.count > 3, let from = playlist(words[2]), let tracks = try? await model.provider.tracks(in: from), !tracks.isEmpty {
                 let i = Int(words[3]) ?? 0
-                track = tracks[i < 0 ? tracks.count - 1 : min(i, tracks.count - 1)]
+                seed = .track(tracks[i < 0 ? tracks.count - 1 : min(i, tracks.count - 1)])
             }
-            model.createPlaylist(named: words[1], with: track)
+            model.createPlaylist(named: words[1], with: seed)
+        case "add-album-to-playlist":
+            // add-album-to-playlist TARGET: adds the first artist's first album to playlist TARGET.
+            guard words.count > 1, let target = model.playlists.first(where: { $0.name == words[1] }),
+                  let artist = try? await model.provider.artists().first,
+                  let album = try? await model.provider.detail(for: artist).albums.first else { return }
+            model.add(album, to: target)
+        case "create-playlist-album":
+            // create-playlist-album NAME: creates a playlist with the first artist's first album.
+            guard words.count > 1,
+                  let artist = try? await model.provider.artists().first,
+                  let album = try? await model.provider.detail(for: artist).albums.first else { return }
+            model.createPlaylist(named: words[1], with: .album(album))
+        case "add-album-mine":
+            guard !model.provider.isLive,
+                  let artist = try? await model.provider.artists().first,
+                  let album = try? await model.provider.detail(for: artist).albums.first,
+                  let albumTracks = try? await model.provider.tracks(in: album), !albumTracks.isEmpty else { return }
+            let target = model.mine.create(named: "Album Target")
+            defer { model.mine.delete(target.id) }
+            model.add(album, to: target.item)
+            try? await Task.sleep(for: .milliseconds(500))
+            let added = model.mine.playlist(id: target.id)?.songs.map(\.key) ?? []
+            model.createMine(named: "Album New", with: .album(album))
+            try? await Task.sleep(for: .milliseconds(500))
+            let created = model.mine.all.first { $0.name == "Album New" }
+            defer { if let created { model.mine.delete(created.id) } }
+            let expected = albumTracks.map(\.id)
+            addedAlbumMine = added == expected && created?.songs.map(\.key) == expected
         case "duplicate-playlist":
             guard words.count > 1, let source = model.playlists.first(where: { $0.name == words[1] }) else { return }
             model.submit(.duplicate(source), name: words.count > 2 ? words[2] : model.duplicateName(for: source))

@@ -40,8 +40,18 @@ enum SnapshotTour {
 
             model.select(.artists)
             await shot("4-artists")
-            if let artist = try? await model.provider.artists().first { model.navigate(.artist(artist)) }
-            await shot("5-artist")
+            if let artist = try? await model.provider.artists().first {
+                model.navigate(.artist(artist))
+                await shot("5-artist")
+                if let album = try? await model.provider.detail(for: artist).albums.first {
+                    model.navigate(.album(album))
+                    await shot("5a-album")
+                    model.palette.present()
+                    model.palette.query = "add to playlist"
+                    await shot("5a-album-palette")
+                    model.palette.dismiss()
+                }
+            }
             // A song's other versions: an explicit one, then one with no clean twin.
             var explicitSong: TrackItem?
             for playlist in playlists ?? [] where explicitSong == nil {
@@ -56,6 +66,12 @@ enum SnapshotTour {
 
             model.select(.playlists)
             await shot("6-playlists")
+            if let window = NSApp.appWindow {
+                let original = window.frame
+                window.setFrame(NSRect(x: original.origin.x, y: original.origin.y, width: 1080, height: original.height), display: true)
+                await shot("6-playlists-narrow", wait: 0.8)
+                window.setFrame(original, display: true)
+            }
 
             // My Playlists: empty, then with a copy of a demo playlist.
             model.mine.removeAll()

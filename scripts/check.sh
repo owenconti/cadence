@@ -374,6 +374,15 @@ steps "duplicate-mine" || fail "couldn't duplicate in My Playlists"
 [[ "$(state duplicatedMine)" == True ]] || fail "My Playlists didn't keep the folder, unique name and independent song list"
 echo "ok   duplicates keep song order, repeats, unavailable songs and folders, and can be edited independently"
 
+# Adding an entire album to an existing or new playlist (Apple Music and My Playlists).
+steps "add-album-to-playlist Road_Trip" "wait 1" || fail "couldn't add an album to a playlist"
+[[ "$(state toast)" == Added* && "$(snapshot && size Road_Trip)" == 5 ]] || fail "adding an album to Road_Trip gave $(size Road_Trip) songs, toast '$(state toast)'"
+steps "create-playlist-album Full_Album" "wait 1" || fail "couldn't create a playlist from an album"
+[[ "$(state toast)" == "Created Full_Album with"* && "$(snapshot && size Full_Album)" == 5 ]] || fail "creating a playlist from an album gave $(size Full_Album) songs, toast '$(state toast)'"
+steps "add-album-mine" || fail "couldn't add an album in My Playlists"
+[[ "$(state addedAlbumMine)" == True ]] || fail "adding an album to My Playlists didn't add all songs in order"
+echo "ok   adding an entire album works for existing and new playlists in Apple Music and My Playlists"
+
 pkill -f "$APP/Contents/MacOS/Cadence" || true
 
 # Artwork from the real library: every source must draw.

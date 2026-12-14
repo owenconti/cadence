@@ -45,7 +45,7 @@ enum PhoneSnapshotTour {
 
             // A playlist made in Cadence: Rename and Edit Songs under ⋯.
             if let first = playlists?.first, let tracks = try? await model.provider.tracks(in: first), tracks.count > 6 {
-                model.createPlaylist(named: "Road Trip", with: tracks[0])
+                model.createPlaylist(named: "Road Trip", with: .track(tracks[0]))
                 try? await Task.sleep(for: .seconds(1))
                 if let made = model.playlists.first(where: { $0.name == "Road Trip" }) {
                     for track in tracks[1...5] {
@@ -81,8 +81,14 @@ enum PhoneSnapshotTour {
 
             model.select(.artists)
             await shot("5-artists")
-            if let artist = try? await model.provider.artists().first { model.navigate(.artist(artist)) }
-            await shot("6-artist")
+            if let artist = try? await model.provider.artists().first {
+                model.navigate(.artist(artist))
+                await shot("6-artist")
+                if let album = try? await model.provider.detail(for: artist).albums.first {
+                    model.navigate(.album(album))
+                    await shot("6-album")
+                }
+            }
             // A song's other versions: an explicit one, then one with no clean twin.
             var explicitSong: TrackItem?
             for playlist in playlists ?? [] where explicitSong == nil {
