@@ -13,8 +13,61 @@ final class Player {
         didSet {
             engine = backend == .musicKit ? MusicKitEngine() : SimulatedEngine()
             engine.crossfade = crossfade
+            engine.repeatMode = repeatMode
         }
     }
+
+    /// Off: playback stops after the last song. All: the queue starts over
+    /// from its first song (shuffled, in the same shuffled order). One: the
+    /// current song plays again; Next still moves on.
+    enum RepeatMode: String, CaseIterable {
+        case off, all, one
+
+        /// What the repeat button (and ⌘R) goes to next.
+        var next: RepeatMode {
+            switch self {
+            case .off: .all
+            case .all: .one
+            case .one: .off
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .off: "Repeat Off"
+            case .all: "Repeat All"
+            case .one: "Repeat One"
+            }
+        }
+
+        var symbol: String { self == .one ? "repeat.1" : "repeat" }
+
+        /// As a command that switches to this mode (menus, ⌘K).
+        var menuTitle: String {
+            switch self {
+            case .off: "Turn Repeat Off"
+            case .all: "Repeat All"
+            case .one: "Repeat One"
+            }
+        }
+    }
+
+    /// Kept on this device, across restarts and launches.
+    private(set) var repeatMode: RepeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: Player.repeatKey) ?? "") ?? .off
+    private static let repeatKey = "cadence.repeat"
+
+    func setRepeat(_ mode: RepeatMode) {
+        repeatMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: Self.repeatKey)
+        engine.repeatMode = mode
+        repeatSentAt = Date()
+    }
+
+    /// When the repeat mode was last given to the engine; it may take a
+    /// moment to report it back.
+    @ObservationIgnored private var repeatSentAt = Date.distantPast
+
+    func cycleRepeat() { setRepeat(repeatMode.next) }
 
     /// Whether songs can fade into each other here: Apple's player only
     /// offers it on iPhone and iPad.
@@ -109,6 +162,27 @@ final class Player {
         return queue[(index + 1)...]
     }
 
+    /// Under Repeat All, the songs that play again once the queue runs out,
+    /// as places in `queue`: from the first up to the one before the current.
+    var repeatsNext: [Int] {
+        guard repeatMode == .all, let index else { return [] }
+        return Array(queue.indices.prefix(index))
+    }
+
+    /// The song that plays after this one runs out (for looking up its tempo
+    /// ahead of time).
+    var following: TrackItem? {
+        switch repeatMode {
+        case .one: current
+        case .all: upNext.first ?? queue.first
+        case .off: upNext.first
+        }
+    }
+
+    /// Whether Next has somewhere to go: under either repeat mode, Next on
+    /// the last song starts the queue over.
+    var canSkipForward: Bool { !upNext.isEmpty || (repeatMode != .off && current != nil) }
+
     /// The songs you queued that are still to come, as places in `queue`.
     var queuedUpNext: [Int] {
         guard let index else { return [] }
@@ -154,6 +228,7 @@ final class Player {
 
     init() {
         engine.crossfade = crossfade
+        engine.repeatMode = repeatMode
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(250))
@@ -272,8 +347,20 @@ final class Player {
         }
     }
 
+    /// The next song. Under Repeat One too (repeat stays on). On the last
+    /// song with either repeat mode, starts the queue over from its first.
     func next() {
         guard let index else { return }
+        if index + 1 >= queue.count, repeatMode != .off {
+            // Handed over as a fresh start rather than a skip, so it works the
+            // same whatever the engine does at the end of its queue.
+            revision += 1
+            wrapped()
+            self.index = 0
+            position = 0
+            startLive(at: 0)
+            return
+        }
         live { engine in try await engine.skipToNext() }
         if index + 1 < queue.count {
             self.index = index + 1
@@ -282,6 +369,13 @@ final class Player {
             setPlaying(intent: false)
             position = 0
         }
+    }
+
+    /// The queue has started over (Repeat All): the songs you queued have
+    /// played, and from here on they're part of the list like the rest.
+    private func wrapped() {
+        Self.log.info("repeating the queue from its first song")
+        queuedKeys = []
     }
 
     /// A few seconds into a song, restarts it; otherwise goes back a song.
@@ -541,6 +635,7 @@ final class Player {
             syncCurrentEntry()
             applyRate()
         }
+        followRepeatMode()
         announceSong()
         // The play state, though, is only believed once commands have landed.
         guard pendingCommands == 0, Date().timeIntervalSince(settledAt) > 1 else { return }
@@ -569,6 +664,8 @@ final class Player {
         }
         if let match {
             if match != index {
+                // The engine ran off the end and went back to the start.
+                if match == 0, index == queue.count - 1, queue.count > 1, repeatMode == .all { wrapped() }
                 Self.log.info("now playing #\(match, privacy: .public) \(entry.title, privacy: .public) (was #\(self.index ?? -1, privacy: .public))")
                 index = match
             }
@@ -576,6 +673,25 @@ final class Player {
             lastUnmatchedEntry = entry.title
             Self.log.error("can't find \(entry.title, privacy: .public) – \(entry.artist ?? "", privacy: .public) in our queue of \(self.queue.count, privacy: .public); the player has \(entry.count, privacy: .public) entries")
         }
+    }
+
+    /// Keeps the engine's repeat mode and ours the same. On iPhone and iPad,
+    /// Apple Music's own controls (Control Center, CarPlay, the Lock Screen)
+    /// change its player's mode directly, so Cadence takes theirs; anywhere
+    /// else a mode the engine dropped (a new queue, say) is put back.
+    private func followRepeatMode() {
+        guard pendingStarts == 0, Date().timeIntervalSince(repeatSentAt) > 2,
+              let reported = engine.reportedRepeatMode, reported != repeatMode else { return }
+        #if os(iOS)
+        if backend == .musicKit {
+            Self.log.info("repeat changed outside Cadence: \(reported.rawValue, privacy: .public)")
+            repeatMode = reported
+            UserDefaults.standard.set(reported.rawValue, forKey: Self.repeatKey)
+            return
+        }
+        #endif
+        engine.repeatMode = repeatMode
+        repeatSentAt = Date()
     }
 
     // MARK: Tempo
@@ -604,7 +720,7 @@ final class Player {
     private func announceSong() {
         guard let index, keys.indices.contains(index), let current, announcedKey != keys[index] else { return }
         announcedKey = keys[index]
-        onSongChange?(current, upNext.first)
+        onSongChange?(current, following)
     }
 
     // MARK: Engine
@@ -622,6 +738,9 @@ final class Player {
             guard generation == self.liveGeneration else { return }
             do {
                 engine.setQueue(tracks, startingAt: start)
+                // A new queue can drop the player's repeat mode.
+                engine.repeatMode = self.repeatMode
+                self.repeatSentAt = Date()
                 try await engine.prepare()
                 guard generation == self.liveGeneration else { return }
                 if position > 0 { engine.playbackTime = position }

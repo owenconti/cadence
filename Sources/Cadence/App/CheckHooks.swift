@@ -31,7 +31,10 @@ import notify
 ///   of playlist N; -1 for the last), `toggle`, `wait S`, `play-duplicates N
 ///   [shuffled]` (A, B, A, C from entry N, shuffle mode on or off),
 ///   `add-to-playlist N I P` (song I of playlist N, to playlist P), `tempo N`
-///   (the playing song N BPM faster, or slower if negative), `tempo reset`.
+///   (the playing song N BPM faster, or slower if negative), `tempo reset`,
+///   `repeat off|all|one`, `seek S` (S seconds into the song; negative, S
+///   before its end), `next`, `jump I` (to entry I of the queue; negative
+///   counts from the end), `play-next N I` (song I of playlist N).
 /// - `play-duplicates`: plays A, B, A, C from the second A; `play-duplicates-first`
 ///   from the first.
 /// - `type-glass`: types "glass" into the window, as the keyboard would.
@@ -51,7 +54,7 @@ enum CheckHooks {
     private static let keys: [String: (String, UInt16, NSEvent.ModifierFlags)] = [
         "cmd-b": ("b", 11, .command), "shift-cmd-f": ("f", 3, [.command, .shift]),
         "cmd-k": ("k", 40, .command), "esc": ("\u{1b}", 53, []), "cmd-s": ("s", 1, .command),
-        "cmd-w": ("w", 13, .command), "cmd-0": ("0", 29, .command),
+        "cmd-w": ("w", 13, .command), "cmd-0": ("0", 29, .command), "cmd-r": ("r", 15, .command),
     ]
     private static var stallMsOverall: Double = 0
 
@@ -199,6 +202,7 @@ enum CheckHooks {
             "playing": model.player.isPlaying,
             "queue": model.player.queue.count,
             "shuffled": model.player.isShuffled,
+            "repeat": model.player.repeatMode.rawValue,
             "source": model.player.source.map { "\($0.label): \($0.title)" } ?? NSNull(),
             "upNext": model.player.upNext.prefix(5).map(\.title).joined(separator: " / "),
             "updateReady": model.update.isReady,
@@ -387,6 +391,22 @@ enum CheckHooks {
             model.player.removeUpNext(atOffsets: [place])
         case "toggle":
             model.player.toggle()
+        case "repeat":
+            guard words.count > 1, let mode = Player.RepeatMode(rawValue: words[1]) else { return }
+            model.player.setRepeat(mode)
+        case "seek":
+            guard words.count > 1, let s = Double(words[1]), let track = model.player.current else { return }
+            model.player.seek(to: s < 0 ? track.duration + s : s)
+        case "next":
+            model.player.next()
+        case "jump":
+            guard words.count > 1, let i = Int(words[1]) else { return }
+            model.player.jump(toQueueIndex: i < 0 ? model.player.queue.count + i : i)
+        case "play-next":
+            guard words.count > 2, let playlist = playlist(words[1]),
+                  let tracks = try? await model.provider.tracks(in: playlist), !tracks.isEmpty else { return }
+            let i = Int(words[2]) ?? 0
+            model.player.playNext(tracks[i < 0 ? tracks.count - 1 : min(i, tracks.count - 1)])
         case "tempo":
             guard words.count > 1 else { return }
             if words[1] == "reset" { model.resetTempo() } else { model.nudgeTempo(by: Int(words[1]) ?? 0) }

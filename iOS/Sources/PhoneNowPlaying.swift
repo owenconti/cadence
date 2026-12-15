@@ -74,7 +74,7 @@ struct PhoneNowPlaying: View {
                     let dx = drag.translation.width
                     guard !showingQueue, abs(dx) > abs(drag.translation.height) else { return }
                     // Nothing to go forward to: it gives a little, then springs back.
-                    swipe = dx < 0 && model.player.upNext.isEmpty ? dx * 0.25 : dx
+                    swipe = dx < 0 && !model.player.canSkipForward ? dx * 0.25 : dx
                 }
                 .onEnded { drag in
                     let dx = drag.translation.width, dy = drag.translation.height
@@ -82,7 +82,7 @@ struct PhoneNowPlaying: View {
                     if dy > 110, abs(dx) < dy {
                         swipe = 0
                         model.toggleNowPlayingMode()
-                    } else if !showingQueue, abs(dx) > abs(dy), dx < -80 || flung < -240, !model.player.upNext.isEmpty {
+                    } else if !showingQueue, abs(dx) > abs(dy), dx < -80 || flung < -240, model.player.canSkipForward {
                         change(forward: true)
                     } else if !showingQueue, abs(dx) > abs(dy), dx > 80 || flung > 240 {
                         change(forward: false)

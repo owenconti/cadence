@@ -26,6 +26,12 @@ protocol LiveEngine: AnyObject {
     /// Seconds each song fades into the next; 0 for none. Only Apple Music
     /// on iPhone and iPad can (iOS 18's player transitions); see `Player.canCrossfade`.
     var crossfade: TimeInterval { get set }
+    /// What happens when a song ends: the next one (off), the next one or
+    /// the queue's first after its last (all), or the same one again (one).
+    var repeatMode: Player.RepeatMode { get set }
+    /// The repeat mode the engine itself reports, which something outside
+    /// Cadence may have changed (nil if it doesn't say).
+    var reportedRepeatMode: Player.RepeatMode? { get }
     /// Adds a song after the current entry or at the end. Throws if it can't
     /// be queued.
     func insert(_ track: TrackItem, afterCurrent: Bool) async throws
@@ -95,6 +101,25 @@ final class MusicKitEngine: LiveEngine {
             #if os(iOS)
             player.transition = crossfade > 0 ? .crossfade(duration: crossfade) : .none
             #endif
+        }
+    }
+
+    var repeatMode: Player.RepeatMode = .off {
+        didSet {
+            player.state.repeatMode = switch repeatMode {
+            case .off: MusicPlayer.RepeatMode.none
+            case .all: .all
+            case .one: .one
+            }
+        }
+    }
+
+    var reportedRepeatMode: Player.RepeatMode? {
+        switch player.state.repeatMode {
+        case .some(.one): .one
+        case .some(.all): .all
+        case .some(MusicPlayer.RepeatMode.none): .off
+        default: nil
         }
     }
 
@@ -175,6 +200,10 @@ final class SimulatedEngine: LiveEngine {
     private var speed = 1.0
     /// Kept so checks can see it; the demo library has no audio to fade.
     var crossfade: TimeInterval = 0
+    /// As Apple Music's: a song that ends plays again (one), or the last
+    /// entry is followed by the first (all).
+    var repeatMode: Player.RepeatMode = .off
+    var reportedRepeatMode: Player.RepeatMode? { repeatMode }
 
     func setQueue(_ tracks: [TrackItem], startingAt start: Int) {
         entries = tracks
@@ -217,7 +246,8 @@ final class SimulatedEngine: LiveEngine {
 
     private func move(by step: Int) {
         guard let index else { return }
-        let target = index + step
+        var target = index + step
+        if target == entries.count, repeatMode == .all { target = 0 }
         guard entries.indices.contains(target) else {
             playing = false
             base = 0
@@ -253,12 +283,18 @@ final class SimulatedEngine: LiveEngine {
         }
     }
 
-    /// Moves on to the next entry once the current one has played through.
+    /// Moves on to the next entry once the current one has played through,
+    /// or under Repeat One starts it again.
     private func advanceIfFinished() {
         guard playing, let index, entries.indices.contains(index) else { return }
         let elapsed = base + Date().timeIntervalSince(since) * speed
         guard elapsed >= entries[index].duration else { return }
-        move(by: 1)
+        if repeatMode == .one {
+            base = 0
+            since = Date()
+        } else {
+            move(by: 1)
+        }
     }
 
     func insert(_ track: TrackItem, afterCurrent: Bool) async throws {

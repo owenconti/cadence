@@ -130,7 +130,7 @@ struct CommandPalette: View {
     private var stateKey: String {
         let player = model.player
         let tempo = player.current.map { "\(model.tempo.rate(for: $0))/\(model.tempo.bpm(for: $0) ?? 0)" } ?? ""
-        return [player.current?.id ?? "", tempo, "\(player.isPlaying)", "\(player.isShuffled)", "\(model.sidebarHidden)",
+        return [player.current?.id ?? "", tempo, "\(player.isPlaying)", "\(player.isShuffled)", "\(player.repeatMode)", "\(model.sidebarHidden)",
                 "\(model.nowPlayingMode)", "\(model.stack.count)", "\(model.update.isReady)", "\(model.route)",
                 "\(model.playlistSort)", "\(model.showAllPopular)", "\(model.popularSongCount)",
                 "\(String(describing: model.canPlayCatalog))", "\(model.provider.isLive)", "\(model.phase)", "\(model.access)",
@@ -439,6 +439,14 @@ struct CommandPalette: View {
         // Like the Playback menu: shuffle is a mode, set even with nothing playing.
         list.append(.init(id: "cmd:shuffle", group: "Playback", title: player.isShuffled ? "Turn shuffle off" : "Turn shuffle on",
                           symbol: "shuffle", hint: "⌘S", keywords: "shuffle random order mode") { player.toggleShuffle() })
+        // Repeat, also a mode: the two it isn't in, ⌘R on the one it cycles to.
+        for mode in Player.RepeatMode.allCases where mode != player.repeatMode {
+            list.append(.init(id: "cmd:repeat-\(mode.rawValue)", group: "Playback",
+                              title: mode.menuTitle.prefix(1) + mode.menuTitle.dropFirst().lowercased(),
+                              subtitle: mode == .off ? nil : mode == .all ? "Start the queue over after its last song" : "Play this song again when it ends",
+                              symbol: mode == .off ? "repeat" : mode.symbol, hint: mode == player.repeatMode.next ? "⌘R" : nil,
+                              keywords: "repeat loop again cycle mode \(mode.rawValue)") { player.setRepeat(mode) })
+        }
 
         list.append(.init(id: "view:sidebar", group: "View", title: model.sidebarHidden ? "Show sidebar" : "Hide sidebar",
                           symbol: "sidebar.left", hint: "⌘B", keywords: "toggle sidebar panel collapse") { model.toggleSidebar() })

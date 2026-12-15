@@ -17,6 +17,8 @@ enum PhoneSnapshotTour {
                 capture(to: out.appendingPathComponent("\(name).png"))
             }
 
+            // Kept across launches: start from off.
+            model.player.setRepeat(.off)
             model.phase = .onboarding
             await shot("0-onboarding")
             model.startDemo()
@@ -115,6 +117,11 @@ enum PhoneSnapshotTour {
             model.player.crossfade = 8
             await shot("9a-crossfade-on", wait: 0.6)
             model.player.crossfade = 0
+            model.player.setRepeat(.all)
+            await shot("9b-repeat-all", wait: 0.6)
+            model.player.setRepeat(.one)
+            await shot("9c-repeat-one", wait: 1.5)
+            model.player.setRepeat(.off)
             model.toggleNowPlayingMode()
 
             // The iPad in landscape: the Mac's three columns. iPadOS won't let
@@ -129,6 +136,12 @@ enum PhoneSnapshotTour {
                 model.palette.query = "glass"
                 await landscape("12-landscape-search", model, wait: 1.6)
                 model.palette.dismiss()
+                // Repeat All near the end: Up Next goes on with the songs it
+                // starts over with.
+                model.player.setRepeat(.all)
+                model.player.jump(toQueueIndex: max(model.player.queue.count - 3, 0))
+                await landscape("13-landscape-repeat-all", model)
+                model.player.setRepeat(.off)
             }
             @MainActor func landscape(_ name: String, _ model: AppModel, wait: Double = 1.2) async {
                 guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }

@@ -16,7 +16,7 @@ import SwiftUI
 final class NowPlaying {
     private let player: Player
     private var timer: Timer?
-    private var published: (id: String?, artwork: ArtworkSource?, playing: Bool, shuffled: Bool, position: TimeInterval, at: Date)?
+    private var published: (id: String?, artwork: ArtworkSource?, playing: Bool, shuffled: Bool, repeatMode: Player.RepeatMode, position: TimeInterval, at: Date)?
     private let artwork = NowPlayingArtwork()
 
     init(player: Player) {
@@ -45,7 +45,8 @@ final class NowPlaying {
     private var commands: [MPRemoteCommand] {
         let center = MPRemoteCommandCenter.shared()
         return [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand, center.nextTrackCommand,
-                center.previousTrackCommand, center.changeShuffleModeCommand, center.changePlaybackPositionCommand]
+                center.previousTrackCommand, center.changeShuffleModeCommand, center.changeRepeatModeCommand,
+                center.changePlaybackPositionCommand]
     }
 
     private func installCommands() {
@@ -59,6 +60,15 @@ final class NowPlaying {
         handle(commands.changeShuffleModeCommand) { player, event in
             guard let event = event as? MPChangeShuffleModeCommandEvent else { return }
             player.setShuffle(event.shuffleType != .off)
+        }
+        handle(commands.changeRepeatModeCommand) { player, event in
+            guard let event = event as? MPChangeRepeatModeCommandEvent else { return }
+            let mode: Player.RepeatMode = switch event.repeatType {
+            case .one: .one
+            case .all: .all
+            default: .off
+            }
+            player.setRepeat(mode)
         }
         handle(commands.changePlaybackPositionCommand) { player, event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return }
@@ -112,6 +122,7 @@ final class NowPlaying {
         let expected = last.position + (last.playing ? Date().timeIntervalSince(last.at) : 0)
         // A restored song's artwork is swapped for a working copy after launch.
         if id != last.id || player.current?.artwork != last.artwork || player.isPlaying != last.playing || player.isShuffled != last.shuffled
+            || player.repeatMode != last.repeatMode
             || abs(player.position - expected) > 1.5 {
             publish()
         }
@@ -120,8 +131,13 @@ final class NowPlaying {
     private func publish() {
         guard !leftToMusicKit, commandsInstalled else { return }
         let center = MPNowPlayingInfoCenter.default()
-        published = (player.current?.id, player.current?.artwork, player.isPlaying, player.isShuffled, player.position, Date())
+        published = (player.current?.id, player.current?.artwork, player.isPlaying, player.isShuffled, player.repeatMode, player.position, Date())
         MPRemoteCommandCenter.shared().changeShuffleModeCommand.currentShuffleType = player.isShuffled ? .items : .off
+        MPRemoteCommandCenter.shared().changeRepeatModeCommand.currentRepeatType = switch player.repeatMode {
+        case .off: .off
+        case .all: .all
+        case .one: .one
+        }
         guard let track = player.current else {
             center.nowPlayingInfo = nil
             #if os(macOS)

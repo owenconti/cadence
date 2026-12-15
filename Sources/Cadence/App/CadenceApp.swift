@@ -166,6 +166,15 @@ private struct PlaybackMenuItems: View {
         Divider()
         Toggle("Shuffle", isOn: Binding(get: { model.player.isShuffled }, set: { model.player.setShuffle($0) }))
             .keyboardShortcut("s")
+        // ⌘R steps through the modes (off, all, one), as the Now panel's
+        // repeat button does; titled with the mode it goes to, as in ⌘K.
+        Button(model.player.repeatMode.next.menuTitle) { model.player.cycleRepeat() }
+            .keyboardShortcut("r")
+        Picker("Repeat", selection: Binding(get: { model.player.repeatMode }, set: { model.player.setRepeat($0) })) {
+            ForEach(Player.RepeatMode.allCases, id: \.self) { mode in
+                Text(mode.title.replacingOccurrences(of: "Repeat ", with: "")).tag(mode)
+            }
+        }
     }
 }
 

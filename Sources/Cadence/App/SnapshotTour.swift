@@ -16,6 +16,8 @@ enum SnapshotTour {
                 capture(to: out.appendingPathComponent("\(name).png"))
             }
 
+            // Kept across launches: start from off.
+            model.player.setRepeat(.off)
             model.phase = .onboarding
             await shot("0-onboarding")
             model.startDemo()
@@ -30,6 +32,21 @@ enum SnapshotTour {
             model.nudgeTempo(by: 6)
             await shot("2a-tempo-faster", wait: 0.8)
             model.resetTempo()
+            // Repeat: All near the end of the queue (Up Next goes on with the
+            // songs it starts over with), then One.
+            model.player.setRepeat(.all)
+            model.player.jump(toQueueIndex: max(model.player.queue.count - 3, 0))
+            await shot("2b-repeat-all", wait: 1.0)
+            model.player.setRepeat(.one)
+            await shot("2c-repeat-one", wait: 0.8)
+            // The Now panel at its narrowest: the transport row still fits.
+            let panelWidth = model.nowPanelWidth
+            model.nowPanelWidth = 280
+            await shot("2d-repeat-narrow-panel", wait: 0.8)
+            model.nowPanelWidth = panelWidth
+            model.player.setRepeat(.off)
+            model.player.jump(toQueueIndex: 2)
+            model.player.seek(to: 48)
 
             if let first = playlists?.first { model.navigate(.playlist(first)) }
             await shot("3-playlist")
@@ -138,6 +155,9 @@ enum SnapshotTour {
             DemoProvider.extraLatency = .zero
             model.toggleNowPlayingMode()
             await shot("15-now-playing")
+            model.player.setRepeat(.all)
+            await shot("15a-now-playing-repeat-all", wait: 0.8)
+            model.player.setRepeat(.off)
             model.toggleNowPlayingMode()
             model.toggleSidebar()
             await shot("16-sidebar-hidden")

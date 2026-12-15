@@ -58,34 +58,39 @@ struct TransportControls: View {
     var body: some View {
         let player = model.player
         let mainSize: CGFloat = large ? 64 : 50
+        let skipSize: CGFloat = large ? 46 : 38
 
-        HStack(spacing: large ? 22 : 10) {
-            Button(action: player.toggleShuffle) { Image(systemName: "shuffle") }
-                .buttonStyle(IconButtonStyle(size: 34, active: player.isShuffled))
-                .overlay(alignment: .bottom) {
-                    if player.isShuffled {
-                        Circle().fill(Theme.accent).frame(width: 4, height: 4).offset(y: 3)
-                    }
-                }
-                .help(player.isShuffled ? "Shuffle is on" : "Shuffle is off")
-                .accessibilityValue(player.isShuffled ? "On" : "Off")
-            Spacer(minLength: 0)
-            Button(action: player.previous) { Image(systemName: "backward.fill") }
-                .buttonStyle(IconButtonStyle(size: large ? 46 : 40))
-            Button(action: player.toggle) {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: mainSize * 0.36, weight: .bold))
-                    .foregroundStyle(.black)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: mainSize, height: mainSize)
-                    .background(Circle().fill(.white))
-                    .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
+        // The modes on the left, the artist on the right, each side as wide
+        // as the other where there's room, so ⏮ ⏯ ⏭ stay centred.
+        HStack(spacing: 0) {
+            HStack(spacing: large ? 4 : 0) {
+                ModeButton(symbol: "shuffle", active: player.isShuffled,
+                           help: player.isShuffled ? "Shuffle is on" : "Shuffle is off",
+                           value: player.isShuffled ? "On" : "Off", action: player.toggleShuffle)
+                ModeButton(symbol: player.repeatMode.symbol, active: player.repeatMode != .off,
+                           help: player.repeatMode.title + " (⌘R)", label: "Repeat",
+                           value: player.repeatMode == .off ? "Off" : player.repeatMode == .all ? "All" : "One",
+                           action: player.cycleRepeat)
             }
-            .buttonStyle(PressableStyle())
-            .help("Play / Pause (Space)")
-            Button(action: player.next) { Image(systemName: "forward.fill") }
-                .buttonStyle(IconButtonStyle(size: large ? 46 : 40))
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: large ? 22 : 4) {
+                Button(action: player.previous) { Image(systemName: "backward.fill") }
+                    .buttonStyle(IconButtonStyle(size: skipSize))
+                Button(action: player.toggle) {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: mainSize * 0.36, weight: .bold))
+                        .foregroundStyle(.black)
+                        .contentTransition(.symbolEffect(.replace))
+                        .frame(width: mainSize, height: mainSize)
+                        .background(Circle().fill(.white))
+                        .shadow(color: .black.opacity(0.3), radius: 12, y: 6)
+                }
+                .buttonStyle(PressableStyle())
+                .help("Play / Pause (Space)")
+                Button(action: player.next) { Image(systemName: "forward.fill") }
+                    .buttonStyle(IconButtonStyle(size: skipSize))
+            }
+            .fixedSize()
             Button {
                 if let track = player.current { model.openArtist(id: track.artistID, name: track.artistName) }
             } label: {
@@ -93,7 +98,43 @@ struct TransportControls: View {
             }
             .buttonStyle(IconButtonStyle(size: 34))
             .help("Go to artist")
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
+    }
+}
+
+/// A playback mode's button (shuffle, repeat): accent-coloured, with a dot
+/// under it, while on.
+private struct ModeButton: View {
+    let symbol: String
+    let active: Bool
+    let help: String
+    var label: String?
+    let value: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(IconButtonStyle(size: 34, active: active))
+        .overlay(alignment: .bottom) {
+            if active {
+                Circle().fill(Theme.accent).frame(width: 4, height: 4).offset(y: 3)
+            }
+        }
+        .help(help)
+        .modifier(OptionalLabel(label: label))
+        .accessibilityValue(value)
+    }
+}
+
+private struct OptionalLabel: ViewModifier {
+    let label: String?
+
+    func body(content: Content) -> some View {
+        if let label { content.accessibilityLabel(label) } else { content }
     }
 }
 

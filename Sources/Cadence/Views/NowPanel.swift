@@ -135,25 +135,45 @@ struct QueueHeader: View {
         HStack {
             Text("UP NEXT").eyebrow()
             Spacer()
-            Text("\(model.player.upNext.count) songs").font(.system(size: 11)).foregroundStyle(Theme.tertiary)
+            Text(summary).font(.system(size: 11)).foregroundStyle(Theme.tertiary)
         }
         .padding(.top, 8)
         .padding(.bottom, 8)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.hairline).frame(height: 1) }
     }
+
+    private var summary: String {
+        let player = model.player
+        let count = player.upNext.count
+        let songs = count == 1 ? "1 song" : "\(count) songs"
+        return switch player.repeatMode {
+        case .off: songs
+        case .all: player.queue.count > 1 ? "\(songs), then repeats" : "Repeating"
+        case .one: "Repeating this song"
+        }
+    }
 }
 
 /// Up Next: drag a song to move it, and remove one with its ✕ (on hover),
 /// its right-click or long-press menu, or a swipe. Shuffled, the songs you
-/// queued come first, then the rest in the order they'll play.
+/// queued come first, then the rest in the order they'll play. Under Repeat
+/// All, the songs the queue starts over with follow, under their own label.
 struct UpNextList: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let player = model.player
         let upcoming = player.upNext
-        if upcoming.isEmpty {
-            EmptyNote(symbol: "text.append", title: "Queue is empty", message: "Use “Play Next” or “Add to Queue” on any song.")
+        let queue = player.queue
+        let looped = player.repeatsNext.map { (index: $0, key: player.keys[$0]) }
+        if upcoming.isEmpty, looped.isEmpty {
+            switch player.repeatMode {
+            case .off:
+                EmptyNote(symbol: "text.append", title: "Queue is empty", message: "Use “Play Next” or “Add to Queue” on any song.")
+            case .all, .one:
+                EmptyNote(symbol: player.repeatMode.symbol, title: "Repeating this song",
+                          message: "It plays again when it ends. Use “Play Next” or “Add to Queue” on any song.")
+            }
         } else {
             let rows = player.shownUpNext
             // By queue entry: the same song can be queued twice.
@@ -167,6 +187,22 @@ struct UpNextList: View {
                 }
                 .onMove { player.moveUpNext(fromOffsets: $0, toOffset: $1) }
                 .onDelete { player.removeUpNext(atOffsets: $0) }
+                if !looped.isEmpty {
+                    Label("THEN FROM THE START", systemImage: "repeat")
+                        .labelStyle(EyebrowLabelStyle())
+                        .padding(.leading, 8)
+                        .padding(.top, upcoming.isEmpty ? 4 : 14)
+                        .padding(.bottom, 6)
+                        .upNextRow()
+                        .moveDisabled(true)
+                        .deleteDisabled(true)
+                    ForEach(looped, id: \.key) { entry in
+                        QueueRow(track: queue[entry.index], queueIndex: entry.index, place: nil)
+                            .upNextRow()
+                            .moveDisabled(true)
+                            .deleteDisabled(true)
+                    }
+                }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
@@ -195,8 +231,9 @@ private struct QueueRow: View {
     @Environment(AppModel.self) private var model
     let track: TrackItem
     let queueIndex: Int
-    /// Its place in Up Next as listed.
-    let place: Int
+    /// Its place in Up Next as listed; nil for a song that plays again once
+    /// the queue starts over (Repeat All), which can't be moved or removed.
+    let place: Int?
     @State private var hovering = false
 
     var body: some View {
@@ -211,8 +248,8 @@ private struct QueueRow: View {
             Spacer(minLength: 0)
             ZStack(alignment: .trailing) {
                 Text(track.duration.clock).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.tertiary)
-                    .opacity(hovering ? 0 : 1)
-                if hovering {
+                    .opacity(hovering && place != nil ? 0 : 1)
+                if hovering, place != nil {
                     RemoveFromUpNext(title: track.title) { remove() }
                 }
             }
@@ -227,18 +264,21 @@ private struct QueueRow: View {
         .onTapGesture { model.player.jump(toQueueIndex: queueIndex) }
         .contextMenu {
             Button("Play Now", systemImage: "play.fill") { model.player.jump(toQueueIndex: queueIndex) }
-            if place > 0 {
+            if let place, place > 0 {
                 Button("Move to Top", systemImage: "arrow.up.to.line") {
                     model.player.moveUpNext(fromOffsets: [place], toOffset: 0)
                 }
             }
-            Button("Remove from Up Next", systemImage: "minus.circle", role: .destructive) { remove() }
+            if place != nil {
+                Button("Remove from Up Next", systemImage: "minus.circle", role: .destructive) { remove() }
+            }
             Divider()
             TrackMenu(track: track)
         }
     }
 
     private func remove() {
+        guard let place else { return }
         model.player.removeUpNext(atOffsets: [place])
     }
 }
@@ -262,5 +302,16 @@ private struct RemoveFromUpNext: View {
         .onHover { hovering = $0 }
         .help("Remove from Up Next")
         .accessibilityLabel("Remove \(title) from Up Next")
+    }
+}
+
+/// A small heading inside Up Next: icon and text in the eyebrow style.
+private struct EyebrowLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.font(.system(size: 9, weight: .bold))
+            configuration.title
+        }
+        .eyebrow()
     }
 }

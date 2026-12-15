@@ -52,6 +52,9 @@ rm -rf "$OUT"
 CONFIG=debug APP="$APP" scripts/bundle.sh >/dev/null
 open -g -n --env CADENCE_CHECK_DIR="$OUT" "$APP"
 sleep 4
+# The repeat mode is kept across launches: start from off, whatever an
+# earlier (failed) check left.
+steps "repeat off" || fail "steps didn't run"
 
 post play; sleep 3
 pid=$(state pid); track=$(state track); position=$(state position); source=$(state source)
@@ -279,6 +282,69 @@ open -g -n --env CADENCE_CHECK_DIR="$OUT" "$APP"; sleep 5
 press cmd-s && [[ "$(state shuffled)" == False ]] || fail "⌘S didn't turn shuffle off after reopening"
 [[ "$(state upNextAll)" == "$expected" ]] || fail "after reopening, shuffle off put a song queued twice out of order: $(state upNextAll) instead of $expected"
 echo "ok   shuffled with a song queued twice, reopened, shuffle off: back in order"
+
+# Repeat modes, through the simulated engine. A song is run to its end by
+# seeking to 1.5 s before it. Cadence's queue and the player's must match
+# after each.
+ids() { state "$1" | tr ',' '\n'; }
+steps "repeat one" "play-playlist 0" "wait 1" "seek -1.5" "wait 2.5" || fail "steps didn't run"
+[[ "$(state index)" == 0 && "$(state engineIndex)" == 0 ]] || fail "repeat one: the song didn't play again (at $(state index), the player at $(state engineIndex))"
+[[ "$(state playingNow)" == True && "$(state enginePlaying)" == True ]] || fail "repeat one: playback stopped at the song's end"
+python3 -c "import sys; sys.exit(0 if $(state position) < 10 else 1)" || fail "repeat one: the song didn't start over ($(state position)s in)"
+in_step "repeat one at a song's end"
+steps "next" "wait 0.6" || fail "steps didn't run"
+[[ "$(state index)" == 1 && "$(state engineIndex)" == 1 ]] || fail "repeat one: Next didn't move on (at $(state index), the player at $(state engineIndex))"
+[[ "$(state repeat)" == one ]] || fail "Next turned repeat one off: $(state repeat)"
+in_step "next under repeat one"
+upnext=$(ids upNextAll | head -1)
+steps "play-next 1 0" "wait 0.5" "seek -1.5" "wait 2.5" || fail "steps didn't run"
+queued=$(ids queuedIDs | head -1)
+[[ "$(state index)" == 1 && -n "$queued" && "$(ids upNextAll | head -1)" == "$queued" ]] || fail "repeat one with a song queued: didn't replay the current song, or lost the queued one (at $(state index), up next $(state upNextAll))"
+steps "next" "wait 0.6" || fail "steps didn't run"
+[[ "$(state trackID)" == "$queued" && "$(ids upNextAll | head -1)" == "$upnext" ]] || fail "repeat one: Next didn't play the song queued with Play Next ($(state trackID), not $queued)"
+in_step "play next under repeat one"
+echo "ok   repeat one plays the song again when it ends; Next moves on (to a Play Next song first) and repeat stays on"
+
+steps "repeat all" "play-playlist 0" "wait 0.6" || fail "steps didn't run"
+first=$(ids queueIDs | head -1); last=$(ids queueIDs | tail -1); count=$(state queue)
+steps "jump -1" "wait 0.6" "seek -1.5" "wait 2.5" || fail "steps didn't run"
+[[ "$(state index)" == 0 && "$(state engineIndex)" == 0 && "$(state trackID)" == "$first" ]] || fail "repeat all: the end of the queue didn't go back to its first song (at $(state index), the player at $(state engineIndex))"
+[[ "$(state playingNow)" == True && "$(state enginePlaying)" == True && "$(state queue)" == "$count" ]] || fail "repeat all: playback stopped, or the queue changed, at the end"
+in_step "repeat all at the end of the queue"
+steps "jump -1" "wait 0.6" "next" "wait 1" || fail "steps didn't run"
+[[ "$(state index)" == 0 && "$(state trackID)" == "$first" && "$(state enginePlaying)" == True ]] || fail "repeat all: Next on the last song didn't go back to the first (at $(state index))"
+in_step "next past the end under repeat all"
+steps "jump -2" "wait 0.6" "add-to-queue 1 0" "wait 0.5" || fail "steps didn't run"
+queued=$(state queuedIDs)
+[[ "$(state upNextAll)" == "$last,$queued" ]] || fail "repeat all: a song added to the queue isn't after the last: $(state upNextAll)"
+steps "seek -1.5" "wait 2.2" || fail "steps didn't run"
+[[ "$(state trackID)" == "$last" ]] || fail "repeat all: the last song didn't play before the queued one"
+steps "seek -1.5" "wait 2.2" || fail "steps didn't run"
+[[ "$(state trackID)" == "$queued" ]] || fail "repeat all: the song added to the queue didn't play after the last ($(state trackID))"
+steps "seek -1.5" "wait 2.2" || fail "steps didn't run"
+[[ "$(state index)" == 0 && "$(state trackID)" == "$first" && -z "$(state queuedIDs)" ]] || fail "repeat all: after the queued song, didn't start over (at $(state index), still queued '$(state queuedIDs)')"
+in_step "repeat all with a song added to the queue"
+steps "play-playlist 0 shuffled" "wait 0.6" || fail "steps didn't run"
+order=$(state queueIDs)
+steps "jump -1" "wait 0.6" "seek -1.5" "wait 2.5" || fail "steps didn't run"
+[[ "$(state index)" == 0 && "$(state queueIDs)" == "$order" && "$(state enginePlaying)" == True ]] || fail "repeat all, shuffled: didn't start the same shuffled order over (at $(state index))"
+in_step "repeat all while shuffled"
+echo "ok   repeat all goes back to the first song at the end and on Next, after queued songs, shuffled in the same order"
+
+steps "repeat off" "play-playlist 0" "wait 0.6" "jump -1" "wait 0.6" "seek -1.5" "wait 2.5" || fail "steps didn't run"
+[[ "$(state playingNow)" == False && "$(state enginePlaying)" == False ]] || fail "repeat off: playback carried on past the last song"
+in_step "repeat off at the end"
+echo "ok   repeat off stops after the last song"
+
+press cmd-r && [[ "$(state repeat)" == all ]] || fail "⌘R didn't turn on repeat all: $(state repeat)"
+press cmd-r && [[ "$(state repeat)" == one ]] || fail "⌘R didn't go on to repeat one: $(state repeat)"
+pid=$(state pid)
+post quit; sleep 2
+open -g -n --env CADENCE_CHECK_DIR="$OUT" "$APP"; sleep 5
+[[ "$(state pid)" != "$pid" ]] || fail "still talking to the copy that was asked to quit"
+[[ "$(state repeat)" == one ]] || fail "repeat one wasn't remembered after quitting: $(state repeat)"
+press cmd-r && [[ "$(state repeat)" == off ]] || fail "⌘R didn't turn repeat off: $(state repeat)"
+echo "ok   ⌘R steps off → all → one → off, and the mode is remembered after quitting"
 
 # Tempo: each song's is measured once, and a speed chosen for a song is kept
 # for it, across other songs and quitting.
