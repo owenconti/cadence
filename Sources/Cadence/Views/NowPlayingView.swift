@@ -16,6 +16,7 @@ struct NowPlayingView: View {
                         ArtworkView(source: track.artwork, cornerRadius: 18, resolution: 1200)
                             .frame(width: max(art, 200), height: max(art, 200))
                             .shadow(color: .black.opacity(0.5), radius: 40, y: 20)
+                            .contextMenu { TrackMenu(track: track, playing: true) }
                         VStack(spacing: 18) {
                             titles(track)
                             Scrubber()
@@ -28,8 +29,11 @@ struct NowPlayingView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 40)
                     .overlay(alignment: .topTrailing) {
-                        AddToPlaylistButton(track: track, size: 30)
-                            .padding(.trailing, 16)
+                        HStack(spacing: 8) {
+                            AddToPlaylistButton(track: track, size: 30)
+                            NowPlayingMenuButton(track: track, size: 30)
+                        }
+                        .padding(.trailing, 16)
                             .padding(.top, 10)
                     }
 
@@ -65,6 +69,7 @@ struct NowPlayingView: View {
                 .font(.display(30, .heavy))
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
+                .contextMenu { TrackMenu(track: track, playing: true) }
             HStack(spacing: 6) {
                 Button(track.artistName) { model.openArtist(id: track.artistID, name: track.artistName) }
                     .buttonStyle(LinkButtonStyle())

@@ -122,7 +122,11 @@ enum PhoneSnapshotTour {
             model.player.setRepeat(.one)
             await shot("9c-repeat-one", wait: 1.5)
             model.player.setRepeat(.off)
-            model.toggleNowPlayingMode()
+            // Other Versions from the player's ⋯ menu leaves it for the page.
+            if let current = model.player.current {
+                model.openVersions(of: current)
+                await shot("9d-now-playing-other-versions")
+            }
 
             // The iPad in landscape: the Mac's three columns. iPadOS won't let
             // an app rotate itself, so the layout is drawn in a window of

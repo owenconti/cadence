@@ -158,10 +158,15 @@ struct TrackMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(\.queueSource) private var source
     let track: TrackItem
+    /// The song that's playing, in Now Playing: no Play Next or Add to Queue,
+    /// which would only queue it again.
+    var playing = false
 
     var body: some View {
-        Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { model.player.playNext(track) }
-        Button("Add to Queue", systemImage: "text.append") { model.player.addToQueue(track) }
+        if !playing {
+            Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { model.player.playNext(track) }
+            Button("Add to Queue", systemImage: "text.append") { model.player.addToQueue(track) }
+        }
         AddToPlaylistMenu(track: track)
         // On one of My Playlists' pages.
         if case .playlist(let playlist)? = source?.route, playlist.isCadence {
@@ -175,6 +180,31 @@ struct TrackMenu: View {
         Button(track.isExplicit ? "Clean & Other Versions" : "Other Versions", systemImage: "square.on.square") {
             model.openVersions(of: track)
         }
+    }
+}
+
+/// The playing song's ⋯ menu, a round button for Now Playing's header (the
+/// Now panel, the full-window player, the phone): Add to Playlist, Go to
+/// Artist and Album, and Other Versions, as on a song row.
+struct NowPlayingMenuButton: View {
+    let track: TrackItem
+    var size: CGFloat = 40
+
+    var body: some View {
+        Menu { TrackMenu(track: track, playing: true) } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: size * 0.4, weight: .bold))
+                .foregroundStyle(Theme.text)
+                .frame(width: size, height: size)
+                .background(Circle().fill(.ultraThinMaterial))
+                .contentShape(Circle())
+        }
+        .menuIndicator(.hidden)
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("More for This Song")
+        .accessibilityLabel("More for “\(track.title)”")
     }
 }
 

@@ -23,6 +23,7 @@ struct PhoneNowPlaying: View {
                     .accessibilityLabel("Close Now Playing")
                     Spacer()
                     AddToPlaylistButton(track: track)
+                    NowPlayingMenuButton(track: track)
                     CrossfadeMenu()
                     Button { showingQueue.toggle() } label: {
                         Image(systemName: "list.bullet")
@@ -118,7 +119,7 @@ struct PhoneNowPlaying: View {
                 if track.isExplicit { ExplicitBadge() }
             }
             .contentShape(Rectangle())
-            .contextMenu { TrackMenu(track: track) }
+            .contextMenu { TrackMenu(track: track, playing: true) }
             Button { model.openArtist(id: track.artistID, name: track.artistName) } label: {
                 Text(track.artistName)
                     .font(.system(size: 16, weight: .medium))

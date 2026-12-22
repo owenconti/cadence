@@ -158,7 +158,12 @@ enum SnapshotTour {
             model.player.setRepeat(.all)
             await shot("15a-now-playing-repeat-all", wait: 0.8)
             model.player.setRepeat(.off)
-            model.toggleNowPlayingMode()
+            // Other Versions from the player's ⋯ menu leaves it for the page.
+            if let current = model.player.current {
+                model.openVersions(of: current)
+                await shot("15b-now-playing-other-versions")
+            }
+            model.select(.playlists)
             model.toggleSidebar()
             await shot("16-sidebar-hidden")
             model.toggleSidebar()

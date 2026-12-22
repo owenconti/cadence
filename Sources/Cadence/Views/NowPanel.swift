@@ -26,6 +26,7 @@ struct NowPanel: View {
                 PlayingFrom()
                 Spacer(minLength: 8)
                 AddToPlaylistButton(track: track, size: 28)
+                NowPlayingMenuButton(track: track, size: 28)
                 CrossfadeMenu(size: 28)
                 Button(action: model.toggleNowPlayingMode) {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -39,11 +40,13 @@ struct NowPanel: View {
                     ArtworkView(source: track.artwork, cornerRadius: 10, resolution: 200)
                         .frame(width: 76, height: 76)
                         .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+                        .contextMenu { TrackMenu(track: track, playing: true) }
                     titles(track)
                 }
             } else {
                 ArtworkView(source: track.artwork, cornerRadius: 16, resolution: 640)
                     .shadow(color: track.artwork.palette.primary.opacity(0.35), radius: 30, y: 14)
+                    .contextMenu { TrackMenu(track: track, playing: true) }
                 titles(track)
             }
 
@@ -70,10 +73,14 @@ struct NowPanel: View {
 
     private func titles(_ track: TrackItem) -> some View {
         VStack(alignment: .leading, spacing: 3) {
+            // Right-click (or long-press) the artwork or title for the
+            // song's menu. Not the whole block: on iPad a context menu takes
+            // the taps of the buttons inside it.
             Text(track.title)
                 .font(.display(19, .bold))
                 .lineLimit(2)
                 .contentTransition(.opacity)
+                .contextMenu { TrackMenu(track: track, playing: true) }
             Button(track.artistName) { model.openArtist(id: track.artistID, name: track.artistName) }
                 .buttonStyle(LinkButtonStyle())
                 .font(.system(size: 13, weight: .medium))
@@ -97,7 +104,14 @@ struct PlayingFrom: View {
     var body: some View {
         if let source = model.player.source {
             VStack(alignment: .leading, spacing: 4) {
-                Text("PLAYING FROM \(source.label.uppercased())").eyebrow()
+                // Shorter when the header's buttons leave it little room
+                // (a narrow Now panel), rather than wrapping.
+                let label = source.label.uppercased()
+                ViewThatFits(in: .horizontal) {
+                    Text("PLAYING FROM \(label)").eyebrow().lineLimit(1)
+                    Text("FROM \(label)").eyebrow().lineLimit(1)
+                    Text(label).eyebrow().lineLimit(1)
+                }
                 if canOpen(source) {
                     Button { model.open(source) } label: {
                         HStack(spacing: 4) {
